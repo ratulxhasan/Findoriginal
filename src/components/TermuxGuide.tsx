@@ -46,13 +46,13 @@ function CommandBlock({ command }: CommandBlockProps) {
 }
 
 export function TermuxGuide({ onDownloadPhp }: TermuxGuideProps) {
-  const [username, setUsername] = useState('USERNAME');
-  const [repository, setRepository] = useState('REPOSITORY');
+  const [username, setUsername] = useState('ratulxhasan');
+  const [repository, setRepository] = useState('Findoriginal');
   const [showPhpSource, setShowPhpSource] = useState(false);
   const [copiedPhp, setCopiedPhp] = useState(false);
 
-  const safeUser = username.trim() || 'USERNAME';
-  const safeRepo = repository.trim() || 'REPOSITORY';
+  const safeUser = username.trim() || 'ratulxhasan';
+  const safeRepo = repository.trim() || 'Findoriginal';
 
   const handleCopyPhp = async () => {
     await navigator.clipboard.writeText(CLEAN_PHP_SOURCE);

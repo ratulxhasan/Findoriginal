@@ -425,7 +425,28 @@ async function startProcess() {
         }
         const blob = new Blob([finalM3u], { type: 'audio/x-mpegurl' });
         const downloadUrl = window.URL.createObjectURL(blob);
-        resultArea.innerHTML = '<div class="stats"><div>Successful: <strong>' + successfulChannels.length + '</strong></div><div>Permanently Failed: <strong>' + failedChannels.length + '</strong></div><div>Total: <strong>' + channels.length + '</strong></div></div>' + (successfulChannels.length > 0 ? '<a href="' + downloadUrl + '" download="SkyM3U_Original.m3u" class="btn-download">DOWNLOAD ORIGINAL PLAYLIST</a>' : '');
+
+        const statsDiv = document.createElement('div');
+        statsDiv.className = 'stats';
+        const row1 = document.createElement('div');
+        row1.textContent = 'Successful: ' + successfulChannels.length;
+        const row2 = document.createElement('div');
+        row2.textContent = 'Permanently Failed: ' + failedChannels.length;
+        const row3 = document.createElement('div');
+        row3.textContent = 'Total: ' + channels.length;
+        statsDiv.appendChild(row1);
+        statsDiv.appendChild(row2);
+        statsDiv.appendChild(row3);
+        resultArea.appendChild(statsDiv);
+
+        if (successfulChannels.length > 0) {
+            const dl = document.createElement('a');
+            dl.href = downloadUrl;
+            dl.download = 'SkyM3U_Original.m3u';
+            dl.className = 'btn-download';
+            dl.textContent = 'DOWNLOAD ORIGINAL PLAYLIST';
+            resultArea.appendChild(dl);
+        }
     } catch (err) {
         log('ERROR', err.message || 'Unknown error', '#ef4444');
         startBtn.disabled = false;
