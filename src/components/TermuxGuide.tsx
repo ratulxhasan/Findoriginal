@@ -137,11 +137,17 @@ export function TermuxGuide() {
           </div>
 
           <div className="p-5">
-            <h2 className="text-base font-semibold text-slate-100">06. PHP Localhost Start</h2>
+            <h2 className="text-base font-semibold text-slate-100">06. Run in Termux CLI or Localhost</h2>
             <div className="mt-2 space-y-3">
               <div>
+                <p className="text-xs font-medium text-cyan-300">
+                  Direct Termux CLI (Localhost বা Chrome ছাড়াই):
+                </p>
+                <CommandBlock command="php index.php" />
+              </div>
+              <div>
                 <p className="text-xs font-medium text-slate-300">
-                  Root Folder-এ index.php থাকলে:
+                  অথবা Localhost Server চালু করতে (Root Folder-এ index.php থাকলে):
                 </p>
                 <CommandBlock command="php -S 127.0.0.1:8080" />
               </div>

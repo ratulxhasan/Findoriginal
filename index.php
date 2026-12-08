@@ -253,6 +253,193 @@ function resolveUrl($url, $cookie_file, $referer = '') {
 }
 
 // ============================================================
+// CLI MODE: Run directly in Termux without localhost server
+// Usage:
+//   php index.php
+//   php index.php "https://example.com/playlist.m3u"
+//   php index.php "https://example.com/playlist.m3u" "https://example.com/"
+// ============================================================
+if (PHP_SAPI === 'cli') {
+    $args = $_SERVER['argv'] ?? ($argv ?? []);
+    $url = isset($args[1]) ? trim((string) $args[1]) : '';
+    $explicitReferer = isset($args[2]) ? trim((string) $args[2]) : '';
+
+    echo "========================================\n";
+    echo " FindOriginal — Termux CLI Mode\n";
+    echo "========================================\n";
+
+    if ($url === '') {
+        echo "Playlist URL: ";
+        $url = trim((string) fgets(STDIN));
+        echo "Optional Referer (press Enter to auto-detect): ";
+        $explicitReferer = trim((string) fgets(STDIN));
+    }
+
+    $referer = sanitizeReferer($explicitReferer);
+
+    if (!isSafePublicUrl($url)) {
+        fwrite(STDERR, "[ERROR] Invalid or restricted playlist URL.\n");
+        exit(1);
+    }
+
+    echo "[FETCHING] Downloading source playlist...\n";
+
+    $candidates = getRefererCandidates($url, $referer);
+    $lastAttempt = null;
+    $playlistContent = '';
+    $activeReferer = $referer;
+
+    foreach ($candidates as $ref) {
+        $attempt = fetchPlaylistOnce($url, $cookie_file, $ref);
+        $lastAttempt = $attempt;
+        if ($attempt['ok'] && strpos($attempt['content'], '#EXT') !== false) {
+            $playlistContent = $attempt['content'];
+            if ($activeReferer === '' && $ref !== '') {
+                $activeReferer = $ref;
+            }
+            break;
+        }
+    }
+
+    if ($playlistContent === '') {
+        if ($lastAttempt && $lastAttempt['error'] !== '') {
+            fwrite(STDERR, "[ERROR] Failed to fetch playlist: " . $lastAttempt['error'] . "\n");
+        } elseif ($lastAttempt && !$lastAttempt['ok']) {
+            fwrite(STDERR, "[ERROR] Remote server returned HTTP " . $lastAttempt['code'] . " (try passing a Referer).\n");
+        } else {
+            $snippet = $lastAttempt ? trim(preg_replace('/\s+/', ' ', $lastAttempt['content'])) : '';
+            fwrite(STDERR, "[ERROR] Response did not contain #EXTM3U. Received: " . substr($snippet ?: '(empty)', 0, 140) . "\n");
+        }
+        exit(1);
+    }
+
+    $lines = preg_split('/\r?\n/', $playlistContent);
+    $currentInfo = '';
+    $channelName = 'Unknown';
+    $channels = [];
+
+    foreach ($lines as $rawLine) {
+        $line = trim($rawLine);
+        if ($line === '') continue;
+        if (strpos($line, '#EXTINF') === 0) {
+            $currentInfo = $line;
+            if (preg_match('/,([^,]+)$/', $line, $m)) {
+                $channelName = trim($m[1]);
+            } else {
+                $channelName = 'Unknown';
+            }
+        } elseif (strpos($line, 'http://') === 0 || strpos($line, 'https://') === 0) {
+            $channels[] = [
+                'info' => $currentInfo !== '' ? $currentInfo : '#EXTINF:-1,' . $channelName,
+                'url' => $line,
+                'name' => $channelName
+            ];
+            $currentInfo = '';
+            $channelName = 'Unknown';
+        }
+    }
+
+    $total = count($channels);
+    if ($total === 0) {
+        fwrite(STDERR, "[ERROR] No stream URLs were found in the playlist.\n");
+        exit(1);
+    }
+
+    echo "[SUCCESS] Found {$total} channels.\n";
+    echo "[SYSTEM] Starting initial validation pass...\n";
+
+    $successful = [];
+    $failed = [];
+
+    foreach ($channels as $idx => $ch) {
+        $num = $idx + 1;
+        echo "[EXTRACTING] ({$num}/{$total}) {$ch['name']}\n";
+        $res = resolveUrl($ch['url'], $cookie_file, $activeReferer);
+        if ($res['success']) {
+            $successful[] = [
+                'info' => $ch['info'],
+                'url' => $res['url'],
+                'name' => $ch['name']
+            ];
+            echo "[CAPTURED] {$ch['name']} -> {$res['url']}\n";
+        } else {
+            $failed[] = $ch;
+            echo "[FAILED] {$ch['name']} -> {$res['error']}\n";
+        }
+        if ($num < $total) {
+            usleep(mt_rand(1500000, 3500000));
+        }
+    }
+
+    $maxRetryRounds = 3;
+    for ($round = 1; $round <= $maxRetryRounds && count($failed) > 0; $round++) {
+        $qCount = count($failed);
+        echo "[RETRY] Round {$round}/{$maxRetryRounds} — {$qCount} unresolved channels\n";
+        $queue = $failed;
+        $failed = [];
+        foreach ($queue as $qIdx => $ch) {
+            $qNum = $qIdx + 1;
+            echo "[RETRYING] ({$qNum}/{$qCount}) {$ch['name']}\n";
+            usleep(2000000);
+            $res = resolveUrl($ch['url'], $cookie_file, $activeReferer);
+            if ($res['success']) {
+                $successful[] = [
+                    'info' => $ch['info'],
+                    'url' => $res['url'],
+                    'name' => $ch['name']
+                ];
+                echo "[RECOVERED] {$ch['name']} -> {$res['url']}\n";
+            } else {
+                $failed[] = $ch;
+                echo "[FAILED] {$ch['name']} -> Retry {$round} failed ({$res['error']})\n";
+            }
+            if ($qNum < $qCount) {
+                usleep(mt_rand(2000000, 4000000));
+            }
+        }
+    }
+
+    $finalM3u = "#EXTM3U\n";
+    foreach ($successful as $ch) {
+        if ($ch['info'] !== '' && $ch['url'] !== '') {
+            $finalM3u .= $ch['info'] . "\n" . $ch['url'] . "\n";
+        }
+    }
+
+    echo "========================================\n";
+    echo " Successful: " . count($successful) . "\n";
+    echo " Permanently Failed: " . count($failed) . "\n";
+    echo " Total: {$total}\n";
+    echo "========================================\n";
+
+    if (count($successful) === 0) {
+        fwrite(STDERR, "[ERROR] No channels were resolved. Output file was not created.\n");
+        exit(1);
+    }
+
+    $outFile = getcwd() . DIRECTORY_SEPARATOR . 'Resolved_Playlist.m3u';
+    file_put_contents($outFile, $finalM3u);
+    echo "[SAVED] {$outFile}\n";
+
+    $homeDir = getenv('HOME') ?: '';
+    $downloadCandidates = [
+        '/sdcard/Download',
+        $homeDir !== '' ? $homeDir . '/storage/downloads' : ''
+    ];
+    foreach ($downloadCandidates as $dir) {
+        if ($dir !== '' && is_dir($dir) && is_writable($dir)) {
+            $dlPath = rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'Resolved_Playlist.m3u';
+            if (@file_put_contents($dlPath, $finalM3u) !== false) {
+                echo "[SAVED] {$dlPath}\n";
+                break;
+            }
+        }
+    }
+
+    exit(0);
+}
+
+// ============================================================
 // API 1: Fetch the source playlist
 // ============================================================
 if (isset($_GET['action']) && $_GET['action'] === 'fetch_playlist') {

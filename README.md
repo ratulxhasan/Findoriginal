@@ -133,7 +133,17 @@ ls -la
 find . -maxdepth 3 -name "*.php"
 ```
 
-### 5. Start PHP Localhost Server
+### 5. Run Directly in Termux Terminal *(Recommended — No Localhost or Browser Needed)*
+Run `index.php` directly inside Termux CLI. It extracts all channels, retries failures, and saves `Resolved_Playlist.m3u` straight to your folder (and `/sdcard/Download/` if storage permission is granted via `termux-setup-storage`):
+```bash
+php index.php
+```
+Or pass the playlist URL directly as an argument:
+```bash
+php index.php "https://example.com/playlist.m3u"
+```
+
+### 6. Or Start PHP Localhost Server *(Optional Browser UI)*
 - With `index.php` in the **root** directory:
   ```bash
   php -S 127.0.0.1:8080
@@ -143,8 +153,7 @@ find . -maxdepth 3 -name "*.php"
   php -S 127.0.0.1:8080 -t public
   ```
 
-### 6. Open in Chrome
-Keep Termux running in the background and open:
+Keep Termux running in the background and open Chrome to:
 ```text
 http://127.0.0.1:8080
 ```
