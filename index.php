@@ -5,7 +5,14 @@
 // Intended strictly for validating authorized M3U playlists.
 // ============================================================
 
-$cookie_file = sys_get_temp_dir() . '/m3u_validator_cookie.txt';
+$tempDir = sys_get_temp_dir();
+if ($tempDir && is_dir($tempDir) && is_writable($tempDir)) {
+    $cookie_file = rtrim($tempDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'm3u_validator_cookie.txt';
+} elseif (is_writable(__DIR__)) {
+    $cookie_file = __DIR__ . DIRECTORY_SEPARATOR . '.m3u_cookie_tmp.txt';
+} else {
+    $cookie_file = '';
+}
 
 // ------------------------------------------------------------
 // Helper: Validate HTTP/HTTPS URL safely (Termux-compatible)
@@ -29,11 +36,9 @@ function isSafePublicUrl($url) {
     ) {
         return false;
     }
-    // If host is a literal IP, block private/reserved ranges
     if (filter_var($host, FILTER_VALIDATE_IP)) {
         return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
     }
-    // If gethostbyname succeeds (may be skipped on Termux without resolv.conf), verify IP is public
     $ip = gethostbyname($host);
     if ($ip !== $host && filter_var($ip, FILTER_VALIDATE_IP)) {
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
@@ -46,14 +51,36 @@ function isSafePublicUrl($url) {
 // ------------------------------------------------------------
 function sanitizeReferer($referer) {
     $trimmed = trim((string) $referer);
-    if ($trimmed === '') {
-        return '';
-    }
-    if (filter_var($trimmed, FILTER_VALIDATE_URL) === false) {
+    if ($trimmed === '' || filter_var($trimmed, FILTER_VALIDATE_URL) === false) {
         return '';
     }
     $scheme = strtolower(parse_url($trimmed, PHP_URL_SCHEME) ?? '');
     return ($scheme === 'http' || $scheme === 'https') ? $trimmed : '';
+}
+
+// ------------------------------------------------------------
+// Helper: Build generic Referer candidates for a URL
+// ------------------------------------------------------------
+function getRefererCandidates($url, $explicitReferer = '') {
+    if ($explicitReferer !== '') {
+        return [$explicitReferer];
+    }
+    $parts = parse_url($url);
+    $scheme = $parts['scheme'] ?? 'https';
+    $host = $parts['host'] ?? '';
+    if ($host === '') {
+        return [''];
+    }
+    $candidates = [$scheme . '://' . $host . '/'];
+    if (!filter_var($host, FILTER_VALIDATE_IP)) {
+        $labels = explode('.', $host);
+        if (count($labels) >= 3) {
+            $parentHost = implode('.', array_slice($labels, 1));
+            $candidates[] = $scheme . '://' . $parentHost . '/';
+        }
+    }
+    $candidates[] = '';
+    return array_values(array_unique($candidates));
 }
 
 // ------------------------------------------------------------
@@ -74,6 +101,45 @@ function buildHeaders($referer = '', $keepAlive = false) {
 }
 
 // ------------------------------------------------------------
+// Helper: Execute playlist GET with cURL
+// ------------------------------------------------------------
+function fetchPlaylistOnce($url, $cookie_file, $referer = '') {
+    $ch = curl_init($url);
+    $opts = [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 5,
+        CURLOPT_ENCODING => '',
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYHOST => false,
+        CURLOPT_HTTPHEADER => buildHeaders($referer, false)
+    ];
+    if ($cookie_file !== '') {
+        $opts[CURLOPT_COOKIEJAR] = $cookie_file;
+        $opts[CURLOPT_COOKIEFILE] = $cookie_file;
+    }
+    if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+        $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        $opts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+    }
+    curl_setopt_array($ch, $opts);
+
+    $content = curl_exec($ch);
+    $curlError = curl_error($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    return [
+        'ok' => $content !== false && $httpCode >= 200 && $httpCode < 400,
+        'content' => $content === false ? '' : $content,
+        'code' => $httpCode,
+        'error' => $curlError
+    ];
+}
+
+// ------------------------------------------------------------
 // Helper: Resolve a single stream URL
 // ------------------------------------------------------------
 function resolveUrl($url, $cookie_file, $referer = '') {
@@ -86,86 +152,102 @@ function resolveUrl($url, $cookie_file, $referer = '') {
         ];
     }
 
-    $ch = curl_init($url);
-    $opts = [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HEADER => true,
-        CURLOPT_NOBODY => true,
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_ENCODING => '',
-        CURLOPT_TIMEOUT => 15,
-        CURLOPT_CONNECTTIMEOUT => 8,
-        CURLOPT_SSL_VERIFYPEER => false,
-        CURLOPT_SSL_VERIFYHOST => false,
-        CURLOPT_COOKIEJAR => $cookie_file,
-        CURLOPT_COOKIEFILE => $cookie_file,
-        CURLOPT_HTTPHEADER => buildHeaders($referer, true)
-    ];
-    if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
-        $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
-    }
-    curl_setopt_array($ch, $opts);
-
-    $response = curl_exec($ch);
-    $curl_error = curl_error($ch);
-    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-
-    if ($response === false) {
-        return [
-            'success' => false,
-            'url' => $url,
-            'code' => $code,
-            'error' => $curl_error ?: 'cURL request failed'
-        ];
-    }
-
-    if (in_array($code, [301, 302, 303, 307, 308], true)) {
-        if (preg_match('/^Location:\s*(.+)$/im', $response, $matches)) {
-            $location = trim($matches[1]);
-
-            if (strpos($location, '//') === 0) {
-                $parsed = parse_url($url);
-                $location = ($parsed['scheme'] ?? 'https') . ':' . $location;
-            } elseif (strpos($location, '/') === 0) {
-                $parsed = parse_url($url);
-                $origin = ($parsed['scheme'] ?? 'https') . '://' . ($parsed['host'] ?? '');
-                $location = $origin . $location;
-            }
-
-            if (isSafePublicUrl($location)) {
-                return [
-                    'success' => true,
-                    'url' => $location,
-                    'code' => $code,
-                    'error' => null
-                ];
-            }
-        }
-
-        return [
-            'success' => false,
-            'url' => $url,
-            'code' => $code,
-            'error' => 'Redirect detected, but Location header is missing or invalid'
-        ];
-    }
-
-    if ($code >= 200 && $code < 300) {
-        return [
-            'success' => true,
-            'url' => $url,
-            'code' => $code,
-            'error' => null
-        ];
-    }
-
-    return [
+    $candidates = getRefererCandidates($url, $referer);
+    $lastResult = [
         'success' => false,
         'url' => $url,
-        'code' => $code,
-        'error' => 'HTTP ' . $code
+        'code' => 0,
+        'error' => 'Resolution failed'
     ];
+
+    foreach ($candidates as $ref) {
+        $ch = curl_init($url);
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
+            CURLOPT_NOBODY => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_ENCODING => '',
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYHOST => false,
+            CURLOPT_HTTPHEADER => buildHeaders($ref, true)
+        ];
+        if ($cookie_file !== '') {
+            $opts[CURLOPT_COOKIEJAR] = $cookie_file;
+            $opts[CURLOPT_COOKIEFILE] = $cookie_file;
+        }
+        if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+            $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        }
+        curl_setopt_array($ch, $opts);
+
+        $response = curl_exec($ch);
+        $curl_error = curl_error($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($response === false) {
+            $lastResult = [
+                'success' => false,
+                'url' => $url,
+                'code' => $code,
+                'error' => $curl_error ?: 'cURL request failed'
+            ];
+            continue;
+        }
+
+        if (in_array($code, [301, 302, 303, 307, 308], true)) {
+            if (preg_match('/^Location:\s*(.+)$/im', $response, $matches)) {
+                $location = trim($matches[1]);
+
+                if (strpos($location, '//') === 0) {
+                    $parsed = parse_url($url);
+                    $location = ($parsed['scheme'] ?? 'https') . ':' . $location;
+                } elseif (strpos($location, '/') === 0) {
+                    $parsed = parse_url($url);
+                    $origin = ($parsed['scheme'] ?? 'https') . '://' . ($parsed['host'] ?? '');
+                    $location = $origin . $location;
+                }
+
+                if (isSafePublicUrl($location)) {
+                    return [
+                        'success' => true,
+                        'url' => $location,
+                        'code' => $code,
+                        'error' => null
+                    ];
+                }
+            }
+
+            $lastResult = [
+                'success' => false,
+                'url' => $url,
+                'code' => $code,
+                'error' => 'Redirect detected, but Location header is missing or invalid'
+            ];
+            continue;
+        }
+
+        if ($code >= 200 && $code < 300) {
+            return [
+                'success' => true,
+                'url' => $url,
+                'code' => $code,
+                'error' => null
+            ];
+        }
+
+        $lastResult = [
+            'success' => false,
+            'url' => $url,
+            'code' => $code,
+            'error' => 'HTTP ' . $code
+        ];
+    }
+
+    return $lastResult;
 }
 
 // ============================================================
@@ -181,45 +263,33 @@ if (isset($_GET['action']) && $_GET['action'] === 'fetch_playlist') {
         exit;
     }
 
-    $ch = curl_init($url);
-    $opts = [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_MAXREDIRS => 5,
-        CURLOPT_ENCODING => '',
-        CURLOPT_TIMEOUT => 20,
-        CURLOPT_CONNECTTIMEOUT => 8,
-        CURLOPT_SSL_VERIFYPEER => false,
-        CURLOPT_SSL_VERIFYHOST => false,
-        CURLOPT_COOKIEJAR => $cookie_file,
-        CURLOPT_COOKIEFILE => $cookie_file,
-        CURLOPT_HTTPHEADER => buildHeaders($referer, false)
-    ];
-    if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
-        $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
-        $opts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+    $candidates = getRefererCandidates($url, $referer);
+    $lastAttempt = null;
+
+    foreach ($candidates as $ref) {
+        $attempt = fetchPlaylistOnce($url, $cookie_file, $ref);
+        $lastAttempt = $attempt;
+        if ($attempt['ok'] && strpos($attempt['content'], '#EXT') !== false) {
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('X-Matched-Referer: ' . $ref);
+            echo $attempt['content'];
+            exit;
+        }
     }
-    curl_setopt_array($ch, $opts);
 
-    $content = curl_exec($ch);
-    $curl_error = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-
-    if ($content === false) {
-        http_response_code(502);
-        echo 'Failed to fetch playlist: ' . ($curl_error ?: 'cURL error');
+    if ($lastAttempt && $lastAttempt['content'] !== '' && $lastAttempt['ok']) {
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo $lastAttempt['content'];
         exit;
     }
 
-    if ($httpCode >= 400 || $httpCode === 0) {
-        http_response_code(502);
-        echo 'Remote server returned HTTP ' . $httpCode . ($referer === '' ? ' (try adding a Referer header)' : '');
-        exit;
+    http_response_code(502);
+    if ($lastAttempt && $lastAttempt['error'] !== '') {
+        echo 'Failed to fetch playlist: ' . $lastAttempt['error'];
+    } else {
+        $code = $lastAttempt ? $lastAttempt['code'] : 0;
+        echo 'Remote server returned HTTP ' . $code . ' (try specifying a Referer header)';
     }
-
-    header('Content-Type: text/plain; charset=UTF-8');
-    echo $content;
     exit;
 }
 
@@ -359,7 +429,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
         <button id="startBtn" onclick="startProcess()">EXTRACT</button>
     </div>
     <div class="referer-row">
-        <input type="url" id="refererInput" placeholder="Optional Referer header (e.g. https://example.com/)">
+        <input type="url" id="refererInput" placeholder="Optional Referer header (auto-detected if left blank)">
     </div>
     <div id="terminalLog" class="terminal-container"></div>
     <div id="resultArea"></div>
@@ -367,7 +437,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 <script>
 async function startProcess() {
     const url = document.getElementById('urlInput').value.trim();
-    const referer = document.getElementById('refererInput').value.trim();
+    let activeReferer = document.getElementById('refererInput').value.trim();
     if (!url) { alert("Please enter a valid playlist URL."); return; }
     const startBtn = document.getElementById('startBtn');
     const term = document.getElementById('terminalLog');
@@ -400,7 +470,7 @@ async function startProcess() {
         try {
             const fd = new FormData();
             fd.append('url', channel.url);
-            if (referer) fd.append('referer', referer);
+            if (activeReferer) fd.append('referer', activeReferer);
             const response = await fetch('?action=resolve_link', { method: 'POST', body: fd, cache: 'no-store' });
             if (!response.ok) throw new Error('HTTP ' + response.status);
             const data = await response.json();
@@ -418,8 +488,12 @@ async function startProcess() {
         log('FETCHING', 'Downloading source playlist...', '#a855f7');
         const fd = new FormData();
         fd.append('url', url);
-        if (referer) fd.append('referer', referer);
+        if (activeReferer) fd.append('referer', activeReferer);
         const res = await fetch('?action=fetch_playlist', { method: 'POST', body: fd, cache: 'no-store' });
+        const matchedRef = res.headers.get('X-Matched-Referer');
+        if (!activeReferer && matchedRef) {
+            activeReferer = matchedRef;
+        }
         const content = await res.text();
         if (!res.ok) {
             log('ERROR', content || ('HTTP ' + res.status), '#ef4444');
@@ -428,7 +502,8 @@ async function startProcess() {
             return;
         }
         if (!content.includes('#EXT')) {
-            log('ERROR', 'Response did not contain a valid #EXTM3U playlist. Check URL or Referer header.', '#ef4444');
+            const snippet = content.replace(/\s+/g, ' ').trim().slice(0, 140);
+            log('ERROR', 'Response did not contain #EXTM3U. Received: ' + (snippet || '(empty)'), '#ef4444');
             startBtn.disabled = false;
             startBtn.style.display = 'block';
             return;

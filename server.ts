@@ -196,6 +196,27 @@ function sanitizeReferer(rawReferer: unknown): string | undefined {
   return undefined;
 }
 
+function getRefererCandidates(rawUrl: string, explicitReferer?: string): Array<string | undefined> {
+  if (explicitReferer) {
+    return [explicitReferer];
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    const candidates: Array<string | undefined> = [`${parsed.protocol}//${parsed.host}/`];
+    if (!net.isIP(parsed.hostname)) {
+      const labels = parsed.hostname.split('.');
+      if (labels.length >= 3) {
+        const parentHost = labels.slice(1).join('.');
+        candidates.push(`${parsed.protocol}//${parentHost}/`);
+      }
+    }
+    candidates.push(undefined);
+    return Array.from(new Set(candidates));
+  } catch {
+    return [undefined];
+  }
+}
+
 function sanitizeSessionId(rawSessionId: unknown): string {
   if (typeof rawSessionId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(rawSessionId)) {
     return rawSessionId;
@@ -276,17 +297,24 @@ async function resolveSingleLink(
     };
   }
 
-  const runProbe = async (method: 'HEAD' | 'GET') => {
+  const candidates = getRefererCandidates(rawUrl, referer);
+  let lastResult: { success: boolean; original: string; code: number; error: string | null } = {
+    success: false,
+    original: rawUrl,
+    code: 0,
+    error: 'URL resolution failed',
+  };
+
+  const runProbe = async (method: 'HEAD' | 'GET', ref?: string) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
 
     const headers: Record<string, string> = {
       'User-Agent': DEFAULT_USER_AGENT,
       Accept: '*/*',
-      Connection: 'keep-alive',
     };
-    if (referer) {
-      headers.Referer = referer;
+    if (ref) {
+      headers.Referer = ref;
     }
     const cookieHeader = formatCookieHeader(jar);
     if (cookieHeader) {
@@ -308,71 +336,75 @@ async function resolveSingleLink(
     }
   };
 
-  try {
-    let res = await runProbe('HEAD');
+  for (const candidateRef of candidates) {
+    try {
+      let res = await runProbe('HEAD', candidateRef);
 
-    // Fallback to header-only GET if origin rejects HEAD with 405 Method Not Allowed
-    if (res.status === 405) {
-      res = await runProbe('GET');
-    }
-
-    const code = res.status;
-
-    if ([301, 302, 303, 307, 308].includes(code)) {
-      const locationRaw = res.headers.get('location')?.trim();
-      if (locationRaw) {
-        try {
-          const resolvedUrl = new URL(locationRaw, safeUrl);
-          if (resolvedUrl.protocol === 'http:' || resolvedUrl.protocol === 'https:') {
-            return {
-              success: true,
-              original: resolvedUrl.toString(),
-              code,
-              error: null,
-            };
-          }
-        } catch {
-          // Fall through to missing/invalid location error
-        }
+      if (res.status === 405) {
+        res = await runProbe('GET', candidateRef);
       }
 
-      return {
+      const code = res.status;
+
+      if ([301, 302, 303, 307, 308].includes(code)) {
+        const locationRaw = res.headers.get('location')?.trim();
+        if (locationRaw) {
+          try {
+            const resolvedUrl = new URL(locationRaw, safeUrl);
+            if (resolvedUrl.protocol === 'http:' || resolvedUrl.protocol === 'https:') {
+              return {
+                success: true,
+                original: resolvedUrl.toString(),
+                code,
+                error: null,
+              };
+            }
+          } catch {
+            // Fall through
+          }
+        }
+
+        lastResult = {
+          success: false,
+          original: rawUrl,
+          code,
+          error: 'Redirect detected, but the Location header is missing or invalid',
+        };
+        continue;
+      }
+
+      if (code >= 200 && code < 300) {
+        return {
+          success: true,
+          original: rawUrl,
+          code,
+          error: null,
+        };
+      }
+
+      lastResult = {
         success: false,
         original: rawUrl,
         code,
-        error: 'Redirect detected, but the Location header is missing or invalid',
+        error: `HTTP ${code}`,
       };
-    }
-
-    if (code >= 200 && code < 300) {
-      return {
-        success: true,
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.name === 'AbortError'
+            ? 'Request timed out (15s)'
+            : err.message
+          : 'Network request failed';
+      lastResult = {
+        success: false,
         original: rawUrl,
-        code,
-        error: null,
+        code: 0,
+        error: message,
       };
     }
-
-    return {
-      success: false,
-      original: rawUrl,
-      code,
-      error: `HTTP ${code}`,
-    };
-  } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.name === 'AbortError'
-          ? 'Request timed out (15s)'
-          : err.message
-        : 'Network request failed';
-    return {
-      success: false,
-      original: rawUrl,
-      code: 0,
-      error: message,
-    };
   }
+
+  return lastResult;
 }
 
 async function readTextLimited(response: globalThis.Response, maxBytes: number): Promise<string> {
@@ -422,19 +454,41 @@ async function startServer(): Promise<void> {
     const jar = getSessionCookies(sessionId);
 
     try {
-      const { response, finalUrl } = await fetchWithSafeRedirects(rawUrl, jar, referer, 20000);
-      if (!response.ok) {
-        await response.body?.cancel();
-        res.status(502).json({
-          error: `Remote server returned HTTP ${response.status}`,
+      const candidates = getRefererCandidates(rawUrl, referer);
+      let lastErrorStatus = 0;
+      let lastContent = '';
+      let lastFinalUrl = rawUrl;
+
+      for (const candidateRef of candidates) {
+        const { response, finalUrl } = await fetchWithSafeRedirects(rawUrl, jar, candidateRef, 20000);
+        lastFinalUrl = finalUrl;
+        if (!response.ok) {
+          lastErrorStatus = response.status;
+          await response.body?.cancel();
+          continue;
+        }
+        const content = await readTextLimited(response, MAX_PLAYLIST_BYTES);
+        lastContent = content;
+        if (content.includes('#EXT')) {
+          res.json({
+            content,
+            finalUrl,
+            matchedReferer: candidateRef ?? '',
+          });
+          return;
+        }
+      }
+
+      if (lastContent) {
+        res.json({
+          content: lastContent,
+          finalUrl: lastFinalUrl,
         });
         return;
       }
 
-      const content = await readTextLimited(response, MAX_PLAYLIST_BYTES);
-      res.json({
-        content,
-        finalUrl,
+      res.status(502).json({
+        error: `Remote server returned HTTP ${lastErrorStatus || 502}`,
       });
     } catch (err) {
       const message =

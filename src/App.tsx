@@ -95,7 +95,8 @@ export default function App() {
   const resolveSingleChannel = useCallback(
     async (
       url: string,
-      signal: AbortSignal
+      signal: AbortSignal,
+      refererOverride?: string
     ): Promise<{ success: boolean; url?: string; code: number; error?: string }> => {
       try {
         const res = await fetch('/api/resolve-link', {
@@ -104,7 +105,7 @@ export default function App() {
           body: JSON.stringify({
             url,
             sessionId: sessionIdRef.current,
-            referer: settings.referer,
+            referer: refererOverride !== undefined ? refererOverride : settings.referer,
           }),
           cache: 'no-store',
           signal,
@@ -156,7 +157,8 @@ export default function App() {
     async (
       workingChannels: ParsedChannel[],
       rounds: number,
-      signal: AbortSignal
+      signal: AbortSignal,
+      refererOverride?: string
     ): Promise<ParsedChannel[]> => {
       let current = [...workingChannels];
 
@@ -193,7 +195,7 @@ export default function App() {
           const [preMin, preMax] = getDelayRange(settings.delayPreset, true);
           await sleepAbortable(Math.min(preMin, 2000), signal);
 
-          const result = await resolveSingleChannel(ch.originalUrl, signal);
+          const result = await resolveSingleChannel(ch.originalUrl, signal, refererOverride);
           const nextAttempts = ch.attempts + 1;
 
           if (result.success && result.url) {
@@ -256,6 +258,7 @@ export default function App() {
       appendLog('SYSTEM', 'Initialization started...');
 
       let playlistContent = '';
+      let activeReferer = settings.referer.trim();
 
       if (inputMode === 'url') {
         const trimmedUrl = playlistUrl.trim();
@@ -274,18 +277,29 @@ export default function App() {
           body: JSON.stringify({
             url: trimmedUrl,
             sessionId: sessionIdRef.current,
-            referer: settings.referer,
+            referer: activeReferer,
           }),
           cache: 'no-store',
           signal: controller.signal,
         });
 
-        const payload = (await res.json()) as { content?: string; error?: string };
+        const payload = (await res.json()) as {
+          content?: string;
+          error?: string;
+          matchedReferer?: string;
+        };
         if (!res.ok || !payload.content) {
           appendLog('ERROR', payload.error || `Failed to fetch playlist (HTTP ${res.status})`);
           setPhase('error');
           setIsRunning(false);
           return;
+        }
+
+        if (!activeReferer && payload.matchedReferer) {
+          activeReferer = payload.matchedReferer;
+          setSettings((prev) =>
+            prev.referer.trim() ? prev : { ...prev, referer: payload.matchedReferer ?? '' }
+          );
         }
 
         playlistContent = payload.content;
@@ -295,7 +309,11 @@ export default function App() {
       }
 
       if (!playlistContent.includes('#EXT')) {
-        appendLog('ERROR', 'Failed to retrieve a valid M3U playlist (#EXT header missing).');
+        const snippet = playlistContent.replace(/\s+/g, ' ').trim().slice(0, 140);
+        appendLog(
+          'ERROR',
+          `Response did not contain a valid #EXTM3U playlist. Received: ${snippet || '(empty)'}`
+        );
         setPhase('error');
         setIsRunning(false);
         return;
@@ -325,7 +343,11 @@ export default function App() {
 
         appendLog('EXTRACTING', `(${i + 1}/${working.length}) ${ch.name}`);
 
-        const result = await resolveSingleChannel(ch.originalUrl, controller.signal);
+        const result = await resolveSingleChannel(
+          ch.originalUrl,
+          controller.signal,
+          activeReferer
+        );
 
         if (result.success && result.url) {
           working[i] = {
@@ -357,7 +379,12 @@ export default function App() {
       }
 
       if (!cancelledRef.current && settings.maxRetryRounds > 0) {
-        working = await runRetryRounds(working, settings.maxRetryRounds, controller.signal);
+        working = await runRetryRounds(
+          working,
+          settings.maxRetryRounds,
+          controller.signal,
+          activeReferer
+        );
       }
 
       const finalSuccessCount = working.filter(
