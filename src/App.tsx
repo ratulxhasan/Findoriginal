@@ -308,7 +308,7 @@ export default function App() {
         appendLog('FETCHING', 'Reading pasted M3U playlist...');
       }
 
-      if (!playlistContent.includes('#EXT')) {
+      if (!playlistContent.includes('#EXT') && !/^EXTINF:/im.test(playlistContent)) {
         const snippet = playlistContent.replace(/\s+/g, ' ').trim().slice(0, 140);
         appendLog(
           'ERROR',
@@ -632,6 +632,64 @@ export default function App() {
         )}
 
         {activeView === 'termux' && <TermuxGuide />}
+
+        <footer className="mt-10 border-t border-slate-800/80 pt-5 text-xs text-slate-400">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+            <div className="space-y-1">
+              <p className="font-medium text-slate-300">
+                FindOriginal — M3U Stream Validator &amp; Redirect Resolver by{' '}
+                <a
+                  href="https://github.com/ratulxhasan"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-cyan-400 hover:underline"
+                >
+                  ratulxhasan
+                </a>
+              </p>
+              <p>
+                Purpose: Validates authorized M3U playlists, traces HTTP stream redirects, and removes dead links.
+              </p>
+              <p className="text-amber-300/90">
+                Prohibited: Unauthorized/pirated streaming, bypassing DRM/paywalls, scraping paid sources, or redistributing restricted streams.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 shrink-0 font-mono">
+              <a
+                href="https://github.com/ratulxhasan/Findoriginal"
+                target="_blank"
+                rel="noreferrer"
+                className="text-slate-300 hover:text-cyan-400"
+              >
+                GitHub
+              </a>
+              <a
+                href="https://t.me/itsmeratul"
+                target="_blank"
+                rel="noreferrer"
+                className="text-slate-300 hover:text-cyan-400"
+              >
+                t.me/itsmeratul
+              </a>
+              <a
+                href="https://t.me/allonebd"
+                target="_blank"
+                rel="noreferrer"
+                className="text-slate-300 hover:text-cyan-400"
+              >
+                t.me/allonebd
+              </a>
+              <a
+                href="https://rebornlive.pages.dev"
+                target="_blank"
+                rel="noreferrer"
+                className="text-slate-300 hover:text-cyan-400"
+              >
+                rebornlive.pages.dev
+              </a>
+            </div>
+          </div>
+        </footer>
       </main>
     </div>
   );

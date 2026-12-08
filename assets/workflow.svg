@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 170" width="100%" height="auto" role="img" aria-label="FindOriginal Extraction Pipeline">
+  <defs>
+    <linearGradient id="flowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8B5CF6" />
+      <stop offset="50%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+    <linearGradient id="boxBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#131B36" />
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="1196" height="166" rx="16" fill="#070B19" stroke="#1E293B" stroke-width="1.5" />
+
+  <!-- Animated connector lines -->
+  <line x1="255" y1="85" x2="325" y2="85" stroke="url(#flowGrad)" stroke-width="2.5" stroke-dasharray="6 6">
+    <animate attributeName="stroke-dashoffset" from="24" to="0" dur="1.2s" repeatCount="indefinite" />
+  </line>
+  <line x1="560" y1="85" x2="630" y2="85" stroke="url(#flowGrad)" stroke-width="2.5" stroke-dasharray="6 6">
+    <animate attributeName="stroke-dashoffset" from="24" to="0" dur="1.2s" repeatCount="indefinite" />
+  </line>
+  <line x1="865" y1="85" x2="935" y2="85" stroke="url(#flowGrad)" stroke-width="2.5" stroke-dasharray="6 6">
+    <animate attributeName="stroke-dashoffset" from="24" to="0" dur="1.2s" repeatCount="indefinite" />
+  </line>
+
+  <!-- Step 1 -->
+  <g transform="translate(24, 32)">
+    <rect width="232" height="106" rx="12" fill="url(#boxBg)" stroke="#7C3AED" stroke-opacity="0.7" stroke-width="1.4" />
+    <text x="18" y="34" font-family="ui-monospace, Menlo, monospace" font-size="12" font-weight="700" fill="#A78BFA">STEP 01 · INPUT</text>
+    <text x="18" y="60" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#F8FAFC">Master M3U / File</text>
+    <text x="18" y="84" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="#94A3B8">URL or local .m3u file</text>
+  </g>
+
+  <!-- Step 2 -->
+  <g transform="translate(328, 32)">
+    <rect width="232" height="106" rx="12" fill="url(#boxBg)" stroke="#6366F1" stroke-opacity="0.7" stroke-width="1.4" />
+    <text x="18" y="34" font-family="ui-monospace, Menlo, monospace" font-size="12" font-weight="700" fill="#818CF8">STEP 02 · CLEAN</text>
+    <text x="18" y="60" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#F8FAFC">Promo &amp; Logo Filter</text>
+    <text x="18" y="84" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="#94A3B8">Skips ads &amp; sets clean logo</text>
+  </g>
+
+  <!-- Step 3 -->
+  <g transform="translate(632, 32)">
+    <rect width="232" height="106" rx="12" fill="url(#boxBg)" stroke="#3B82F6" stroke-opacity="0.7" stroke-width="1.4" />
+    <text x="18" y="34" font-family="ui-monospace, Menlo, monospace" font-size="12" font-weight="700" fill="#60A5FA">STEP 03 · RESOLVE</text>
+    <text x="18" y="60" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#F8FAFC">Redirect + 3x Retry</text>
+    <text x="18" y="84" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="#94A3B8">Checks 2xx/3xx &amp; retries</text>
+  </g>
+
+  <!-- Step 4 -->
+  <g transform="translate(936, 32)">
+    <rect width="240" height="106" rx="12" fill="url(#boxBg)" stroke="#22D3EE" stroke-opacity="0.8" stroke-width="1.5" />
+    <text x="18" y="34" font-family="ui-monospace, Menlo, monospace" font-size="12" font-weight="700" fill="#22D3EE">STEP 04 · OUTPUT</text>
+    <text x="18" y="60" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#F8FAFC">Resolved_Playlist.m3u</text>
+    <text x="18" y="84" font-family="-apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="#94A3B8">Working channels only</text>
+  </g>
+</svg>

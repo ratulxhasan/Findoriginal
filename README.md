@@ -1,252 +1,244 @@
 <div align="center">
 
-# ⚡ FindOriginal — M3U Stream Validator & Redirect Resolver
+<img src="./assets/banner.svg" alt="FindOriginal — M3U Stream Validator & Redirect Resolver" width="100%" />
 
-**Automated M3U Playlist Redirect Inspector & Multi-Pass Stream Validator**
+<br /><br />
 
-[![PHP](https://img.shields.io/badge/PHP-8.x-777BB4?style=for-the-badge&logo=php&logoColor=white)](https://www.php.net/)
-[![cURL](https://img.shields.io/badge/cURL-Enabled-073551?style=for-the-badge&logo=curl&logoColor=white)](https://curl.se/)
-[![Termux](https://img.shields.io/badge/Termux-Ready-000000?style=for-the-badge&logo=termux&logoColor=white)](https://termux.dev/)
-[![Localhost](https://img.shields.io/badge/Server-127.0.0.1%3A8080-22D3EE?style=for-the-badge)](#)
+[![PHP](https://img.shields.io/badge/PHP-8.x_Ready-7C3AED?style=for-the-badge&logo=php&logoColor=white)](https://www.php.net/)
+[![Termux](https://img.shields.io/badge/Termux-Direct_CLI-4F46E5?style=for-the-badge&logo=termux&logoColor=white)](https://termux.dev/)
+[![cURL](https://img.shields.io/badge/cURL-Redirect_Engine-2563EB?style=for-the-badge&logo=curl&logoColor=white)](https://curl.se/)
+[![Website](https://img.shields.io/badge/Website-rebornlive.pages.dev-0891B2?style=for-the-badge&logo=cloudflarepages&logoColor=white)](https://rebornlive.pages.dev)
+
+<br />
+
+[![Telegram Personal](https://img.shields.io/badge/Telegram-@itsmeratul-6D28D9?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/itsmeratul)
+[![Telegram Channel](https://img.shields.io/badge/Channel-@allonebd-1D4ED8?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/allonebd)
+[![GitHub](https://img.shields.io/badge/GitHub-ratulxhasan-0F172A?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ratulxhasan)
 
 </div>
 
----
+<br />
+<img src="./assets/divider.svg" alt="" width="100%" />
 
 ## Overview
 
-**FindOriginal** is a lightweight PHP + cURL utility and modern web console designed to parse master `.m3u` playlists, trace HTTP redirects (`301`, `302`, `303`, `307`, `308`), and recover direct original stream URLs.
+**FindOriginal** is a fast, zero-VPS M3U playlist validator and redirect resolver built for **Android Termux** (`index.php`) and **Node.js / React** (`server.ts`).
 
-Instead of immediately discarding failing streams or polluting the output file, it isolates unresolved channels and automatically runs **multi-round retry passes** before generating a clean `Resolved_Playlist.m3u` playlist.
+It reads any authorized `.m3u` playlist URL or local `.m3u` file, removes promo/advertisement entries, normalizes missing or promo channel logos, traces HTTP `3xx` redirects (`Location` headers), retries failed links up to **3 automatic recovery rounds**, and exports a clean `Resolved_Playlist.m3u` file containing **only working channels**.
 
----
+<br />
 
-## Key Capabilities
+<img src="./assets/workflow.svg" alt="FindOriginal Extraction Pipeline" width="100%" />
 
-| Feature | Description |
+<br />
+<img src="./assets/divider.svg" alt="" width="100%" />
+
+## Features at a Glance
+
+| Capability | What It Does |
 | :--- | :--- |
-| **Smart Redirect Extraction** | Inspects `Location` headers without auto-following, converting relative/protocol-relative paths into clean absolute URLs. |
-| **Session & Cookie Persistence** | Maintains a server-side cookie jar and custom headers (`User-Agent`, `Referer`) across requests. |
-| **Multi-Pass Retry Engine** | Separates failed channels on Pass 1 and automatically runs up to **3 recovery rounds** with randomized request pacing. |
-| **Clean Playlist Output** | Builds `#EXTM3U` containing **only verified & recovered channels**—broken links are excluded automatically. |
-| **Live Extraction Console** | Real-time status log (`FETCHING`, `EXTRACTING`, `CAPTURED`, `RETRYING`, `RECOVERED`, `FAILED`) with final summary stats. |
-| **Zero-VPS Local Execution** | Runs natively on Android via **Termux PHP Localhost** (`index.php`) or as a full-stack Node/React web app. |
+| **Direct Termux CLI Mode** | Run `php index.php` straight in Termux without opening a browser or starting a localhost server. |
+| **Promo & Ad Filter** | Automatically skips developer promo/banner entries (`Promo`, `Official - Visit`, `/promo-tv/...`) so only real channels remain. |
+| **Clean Logo Normalization** | Replaces promo/tracking `tvg-logo` links or missing channel logos with a clean default fallback logo. |
+| **Multi-Pass Retry Engine** | Isolates failed channels on Pass 1 and automatically runs **3 retry rounds** with randomized pacing. |
+| **Local `.m3u` File Support** | Even if a host blocks automated downloads (`HTTP 403`), download the `.m3u` in Chrome and process it offline with `php index.php /sdcard/Download/file.m3u`. |
+| **Auto Save to Phone Downloads** | Automatically saves `Resolved_Playlist.m3u` both in your project folder and in `/sdcard/Download/` (when storage permission is granted). |
 
----
+<br />
+<img src="./assets/divider.svg" alt="" width="100%" />
 
-## Extraction Pipeline
+## Step-by-Step Beginner Guide (Android Termux)
 
-```text
-[ Master M3U URL ]
-        │
-        ▼
-  Fetch & Parse (#EXTINF + Stream URLs)
-        │
-        ▼
-  Initial Pass (Resolve Each Channel)
-   ├── 2xx / 3xx Location ──▶ [ Successful Pool ]
-   └── Error / Timeout    ──▶ [ Failed Queue ]
-                                    │
-                                    ▼
-                        Retry Rounds (Up to 3x)
-                         ├── Recovered ──▶ [ Successful Pool ]
-                         └── Unresolved ──▶ Skipped
-                                    │
-                                    ▼
-                      [ Resolved_Playlist.m3u ]
+> [!NOTE]
+> **New to Termux?** No coding experience is needed. Just copy and paste each command below in order and press **Enter**.
+
+### Step 1 — Install the Correct Termux App
+1. **Do NOT install Termux from Google Play Store** (that version is outdated and packages fail).
+2. Download and install the latest **Termux** APK from **[F-Droid](https://f-droid.org/en/packages/com.termux/)** or **[GitHub Releases](https://github.com/termux/termux-app/releases)**.
+3. Open **Termux** on your phone.
+
+### Step 2 — Give Termux Storage Permission *(Recommended)*
+Run this command so FindOriginal can save `Resolved_Playlist.m3u` directly into your phone's **Downloads** folder:
+```bash
+termux-setup-storage
 ```
+> Tap **Allow** when Android asks for storage permission.
 
----
-
-## Package Requirements
-
-### 1. Termux Packages (Android)
-| Package | Purpose |
-| :--- | :--- |
-| `git` | Clone and update the repository (`git clone`, `git pull`) |
-| `php` | Built-in PHP localhost server (`php -S`) and runtime |
-| `curl` | Network transfer support and diagnostics |
-| `nano` | Optional terminal text editor |
-
-**Install all Termux packages in one command:**
+### Step 3 — Update Termux & Install Required Packages
+Copy and paste this single line and press **Enter**:
 ```bash
 pkg update -y && pkg upgrade -y && pkg install git php curl nano -y
 ```
+> **Tip for beginners:** If Termux pauses and asks a question like `[Y/n]` or `(default=N)`, just press **Enter** to continue.
 
-### 2. Required PHP Extensions (`index.php`)
-| Extension | Purpose |
-| :--- | :--- |
-| `curl` | Fetches master `.m3u` playlists and inspects HTTP `3xx` `Location` headers |
-| `json` | Encodes API responses (`/resolve_link`) |
-
-*(These extensions are included by default in Termux `php`. Verify with the command below.)*
-
-**Check active PHP extensions:**
+### Step 4 — Verify PHP & Git Installed Properly
 ```bash
-php -m | grep -E "curl|json"
+php -v && git --version
 ```
+You should see PHP `8.x` and Git version numbers with no errors.
 
-**On Ubuntu / Debian Linux (if not using Termux):**
-```bash
-sudo apt update && sudo apt install -y git php php-curl
-```
-
-### 3. Node.js Requirements *(Optional Web UI Mode)*
-Required only if running the React + Express dashboard (`server.ts`):
-- **Node.js `v20+` / `v22+`** and **npm**
-
-**Install Node.js in Termux:**
-```bash
-pkg install nodejs -y
-```
-
-**Install project dependencies:**
-```bash
-npm install
-```
-
----
-
-## Termux Localhost Setup (Android)
-
-### 1. Update & Install Packages
-```bash
-pkg update -y && pkg upgrade -y
-pkg install git php nano curl -y
-```
-
-### 2. Verify Installation
-```bash
-php -v
-git --version
-```
-
-### 3. Clone This Repository
+### Step 5 — Download FindOriginal from GitHub
 ```bash
 git clone https://github.com/ratulxhasan/Findoriginal.git
 cd Findoriginal
 ls -la
 ```
+You should see `index.php` inside the folder list.
 
-### 4. Locate PHP Entry File
-```bash
-find . -maxdepth 3 -name "*.php"
-```
+---
 
-### 5. Run Directly in Termux Terminal *(Recommended — No Localhost or Browser Needed)*
-Run `index.php` directly inside Termux CLI. It extracts all channels, retries failures, and saves `Resolved_Playlist.m3u` straight to your folder (and `/sdcard/Download/` if storage permission is granted via `termux-setup-storage`):
+### Step 6 — Run FindOriginal (Choose Either Method A or Method B)
+
+#### Method A — Direct Termux Terminal *(Easiest · No Browser Needed)*
+
+**Option 1: Interactive Mode**
 ```bash
 php index.php
 ```
-Or pass the playlist URL directly as an argument:
+- Paste your `.m3u` playlist link (or local file path like `/sdcard/Download/list.m3u`) and press **Enter**.
+- When it asks for `Optional Referer`, simply press **Enter** to auto-detect (or paste a Referer URL if required).
+
+**Option 2: One-Line URL Mode**
 ```bash
 php index.php "https://example.com/playlist.m3u"
 ```
 
-### 6. Or Start PHP Localhost Server *(Optional Browser UI)*
-- With `index.php` in the **root** directory:
-  ```bash
-  php -S 127.0.0.1:8080
-  ```
-- If `index.php` is inside a **`public/`** directory:
-  ```bash
-  php -S 127.0.0.1:8080 -t public
-  ```
-
-Keep Termux running in the background and open Chrome to:
-```text
-http://127.0.0.1:8080
+**Option 3: Local `.m3u` File Mode** *(Best if a website returns `HTTP 403` to Termux)*
+```bash
+php index.php /sdcard/Download/playlist.m3u
 ```
 
-### 7. Stop or Update
-- **Stop Server:** Press `CTRL + C` in Termux.
-- **Update Code:**
-  ```bash
-  git pull
-  ```
-  Then restart the PHP server.
+When finished, your clean playlist is saved automatically as:
+- `~/Findoriginal/Resolved_Playlist.m3u`
+- `/sdcard/Download/Resolved_Playlist.m3u`
 
 ---
 
-## Troubleshooting (Beginner Fixes)
+#### Method B — Localhost Web UI in Chrome *(Optional)*
+1. Inside the `Findoriginal` folder, start the local PHP server:
+   ```bash
+   php -S 127.0.0.1:8080
+   ```
+2. Keep Termux running in the background and open **Chrome** on your phone to:
+   ```text
+   http://127.0.0.1:8080
+   ```
+3. Paste your `.m3u` URL, tap **EXTRACT**, wait for the passes to complete, and tap **DOWNLOAD RESOLVED PLAYLIST**.
+4. To stop the server later, go back to Termux and press **`CTRL + C`**.
 
-### Error: `CANNOT LINK EXECUTABLE "php": library "libicuio.so.79" not found`
-This happens when `php` is updated in Termux while its `libicu` dependency is still on an older version.
+---
 
-**Fix 1 — Upgrade & Reinstall `libicu` + `php`:**
+### Step 7 — How to Update to the Latest Version Anytime
 ```bash
-pkg update -y && pkg upgrade -y
-pkg reinstall libicu php -y
+cd ~/Findoriginal
+git pull
 ```
 
-**Fix 2 — If the error persists, switch the Termux repository mirror:**
+<br />
+<img src="./assets/divider.svg" alt="" width="100%" />
+
+## Beginner Troubleshooting (Quick Fixes)
+
+<details>
+<summary><b>1. Error: <code>CANNOT LINK EXECUTABLE "php": library "libicuio.so.79" not found</code></b></summary>
+
+This happens when Termux `php` and `libicu` versions are out of sync.
+
+**Fix:**
+```bash
+pkg update -y && pkg upgrade -y && pkg reinstall libicu php -y
+```
+If it still happens, switch your Termux mirror:
 ```bash
 termux-change-repo
 ```
-Select **Main repository** (or a fresh official mirror) and press **OK**, then run:
+Pick **Main repository** (or another official mirror), press **OK**, then run:
 ```bash
-pkg update -y && pkg upgrade -y
-pkg reinstall libicu php -y
-php -v
+pkg update -y && pkg upgrade -y && pkg reinstall libicu php -y
 ```
 
-> **Note:** Make sure you installed Termux from **GitHub Releases** or **F-Droid**, not the outdated Google Play Store version.
+</details>
 
----
+<details>
+<summary><b>2. Error: <code>HTTP 403: Access Denied</code> or <code>Invalid or Expired Playlist Signature</code></b></summary>
 
-### Error: `404 Not Found` or Blank Page at `http://127.0.0.1:8080`
-- Make sure you ran `cd Findoriginal` **before** starting `php -S 127.0.0.1:8080`.
-- In this repository, `index.php` is in the **root** folder—do **not** add `-t public`.
-- Check that `index.php` is present in your current folder:
+- **Expired Token:** Many `.m3u?s=...` links expire quickly. Generate a fresh link from your source and run it immediately.
+- **Termux / cURL Blocked by Server:** Download the `.m3u` file using **Chrome** on your phone, then validate the downloaded file locally in Termux:
   ```bash
-  ls -la
+  php index.php /sdcard/Download/your_playlist.m3u
   ```
 
-### Error: `Address already in use`
-Another server is already running on port `8080`. Either stop it with `CTRL + C` or use another port (e.g., `8081`):
+</details>
+
+<details>
+<summary><b>3. Error: <code>404 Not Found</code> or Blank Page on <code>127.0.0.1:8080</code></b></summary>
+
+Make sure you entered the `Findoriginal` folder first (`cd ~/Findoriginal`), and do **not** add `-t public`:
+```bash
+cd ~/Findoriginal
+php -S 127.0.0.1:8080
+```
+
+</details>
+
+<details>
+<summary><b>4. Error: <code>Address already in use</code></b></summary>
+
+Port `8080` is already running in another session. Stop it with `CTRL + C` or use port `8081`:
 ```bash
 php -S 127.0.0.1:8081
 ```
 Then open `http://127.0.0.1:8081` in Chrome.
 
----
+</details>
 
-## Node.js Web App Mode (Optional)
+<br />
+<img src="./assets/divider.svg" alt="" width="100%" />
 
-If running the React + Express interface in a Node.js environment:
+## Optional: Node.js Full-Stack Web App
+
+If you want to run the React + Express dashboard on Linux/Termux/PC (`Node.js 20+` required):
 
 ```bash
 npm install
 npm run dev
 ```
+Then open `http://127.0.0.1:3000` in your browser.
 
-Open `http://127.0.0.1:3000` in your browser.
-
----
-
-## Important Notes
-
-- Keep **Termux** active in the background while using Chrome on Android.
-- **No VPS or external hosting** is required—everything runs locally on `127.0.0.1:8080`.
-- Ensure the PHP `cURL` extension is enabled (included by default in Termux `php`).
-- If future updates include Composer packages, run `composer install` before starting the server.
-- Always review third-party scripts before executing them on your device.
-
----
+<br />
+<img src="./assets/divider.svg" alt="" width="100%" />
 
 ## Disclaimer & Acceptable Use
 
-This tool is provided strictly as a **technical HTTP redirect inspector and M3U playlist validation utility** for playlists that you own, maintain, or have explicit authorization to test.
+> [!CAUTION]
+> Read these rules carefully before using **FindOriginal**.
 
-- It does **not** bypass DRM, encryption, paywalls, or access-controlled media services.
-- Users are solely responsible for ensuring they have legal permission to access and validate any playlist URLs processed with this tool.
+### What This Tool Is For
+- Checking whether channels inside an **authorized** `.m3u` playlist are active and reachable.
+- Tracing standard HTTP `3xx` redirects (`Location` headers) to recover direct playable stream endpoints.
+- Filtering out dead streams and promo banners to export a clean `Resolved_Playlist.m3u` file.
 
----
+### Strictly Prohibited Uses
+- **No Piracy or Copyright Infringement:** Do not use this tool to extract, host, or redistribute unauthorized TV channels, copyrighted broadcasts, or paid IPTV streams.
+- **No Bypassing Protections:** Do not use this tool to bypass DRM, encryption, paywalls, authentication tokens, or rate limits.
+- **No Commercial Scraping or Redistribution:** Do not scrape protected third-party services without permission or resell generated playlists.
+- Users are solely responsible for ensuring they have legal authorization for any playlist processed with this utility.
 
-## Backup & Private Mirroring
+<br />
+<img src="./assets/divider.svg" alt="" width="100%" />
 
-To keep a personal backup outside a single host, maintain a local copy on your device or mirror the repository to a private Git remote (such as a private GitLab or Codeberg repo):
+## Author & Official Links
 
+| Platform | Official Link |
+| :--- | :--- |
+| **Developer** | **ratulxhasan** |
+| **GitHub Profile** | [github.com/ratulxhasan](https://github.com/ratulxhasan) |
+| **Repository** | [github.com/ratulxhasan/Findoriginal](https://github.com/ratulxhasan/Findoriginal) |
+| **Telegram (Personal)** | [t.me/itsmeratul](https://t.me/itsmeratul) |
+| **Telegram Channel** | [t.me/allonebd](https://t.me/allonebd) |
+| **Website** | [rebornlive.pages.dev](https://rebornlive.pages.dev) |
+
+### Private Backup Tip
 ```bash
 git remote add backup https://your-private-git-host/username/Findoriginal.git
 git push backup main
@@ -260,10 +252,12 @@ git push backup main
 
 This project is proprietary software. Unauthorized copying, redistribution, modification, or re-uploading of any script in this repository without explicit permission from the author is strictly prohibited. See the [LICENSE](./LICENSE) file for full terms.
 
----
-
 <div align="center">
 
-Made for fast local M3U resolution · [ratulxhasan/Findoriginal](https://github.com/ratulxhasan/Findoriginal)
+<br />
+
+<img src="./assets/divider.svg" alt="" width="100%" />
+
+**FindOriginal** · Built by **[ratulxhasan](https://github.com/ratulxhasan)** · **[rebornlive.pages.dev](https://rebornlive.pages.dev)** · **[@allonebd](https://t.me/allonebd)**
 
 </div>

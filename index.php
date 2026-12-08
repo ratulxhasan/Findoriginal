@@ -289,6 +289,114 @@ function resolveUrl($url, $cookie_file, $referer = '', $userAgent = '') {
     return $lastResult;
 }
 
+define('DEFAULT_CHANNEL_LOGO', 'https://image.allinonereborn.workers.dev/file/e921ba10-1d16-4a9d-ab14-5cc6b089230e.jpg');
+
+function stripLogoQueryAndHash($rawUrl) {
+    $parts = preg_split('/[?#]/', trim((string) $rawUrl), 2);
+    $clean = strtolower($parts[0] ?? '');
+    $clean = preg_replace('/^https?:\/\/i\.imgur\.com\//', 'https://imgur.com/', $clean);
+    return preg_replace('/\.(png|jpe?g|webp|gif)$/i', '', $clean);
+}
+
+function extractExtinfAttr($extinfLine, $attrName) {
+    $pattern = '/' . preg_quote($attrName, '/') . '\s*=\s*["\']([^"\']*)["\']/i';
+    if (preg_match($pattern, $extinfLine, $m)) {
+        return trim($m[1]);
+    }
+    return '';
+}
+
+function findMetadataSplitIndex($extinfLine) {
+    $inQuotes = null;
+    $len = strlen($extinfLine);
+    for ($i = 0; $i < $len; $i++) {
+        $ch = $extinfLine[$i];
+        $prev = $i > 0 ? $extinfLine[$i - 1] : '';
+        if (($ch === '"' || $ch === "'") && $prev !== '\\') {
+            if ($inQuotes === $ch) {
+                $inQuotes = null;
+            } elseif ($inQuotes === null) {
+                $inQuotes = $ch;
+            }
+        } elseif ($ch === ',' && $inQuotes === null) {
+            return $i;
+        }
+    }
+    return -1;
+}
+
+function extractExtinfChannelName($extinfLine) {
+    $idx = findMetadataSplitIndex($extinfLine);
+    if ($idx !== -1) {
+        $name = trim(substr($extinfLine, $idx + 1));
+        return $name !== '' ? $name : 'Unknown';
+    }
+    return 'Unknown';
+}
+
+function isPromoChannel($extinfLine, $name, $streamUrl) {
+    $groupTitle = extractExtinfAttr($extinfLine, 'group-title');
+    if ($groupTitle !== '' && preg_match('/\b(promo|advert(?:isement)?|sponsor(?:ed)?|ads?|notice|official\s+promo)\b/i', $groupTitle)) {
+        return true;
+    }
+    if (preg_match('/\b(promo|official\s*-\s*visit|visit\s+[a-z0-9.-]+\.[a-z]{2,}|join\s+telegram|subscribe\s+now)\b/i', $name)) {
+        return true;
+    }
+    if (preg_match('/\/promo(?:[-_\/.]|$)/i', $streamUrl)) {
+        return true;
+    }
+    return false;
+}
+
+function shouldReplaceChannelLogo($logoUrl, $promoLogoBases) {
+    $trimmed = trim((string) $logoUrl);
+    if ($trimmed === '') {
+        return true;
+    }
+    if (preg_match('/imgur\.com\/79g2kma(?:\.[a-z0-9]+)?(?:[?#]|$)/i', $trimmed)) {
+        return true;
+    }
+    if (preg_match('/[?&](ref|promo|via|source|src)=/i', $trimmed)) {
+        return true;
+    }
+    if (preg_match('/(promo|advert|sponsor|banner)/i', $trimmed)) {
+        return true;
+    }
+    $base = stripLogoQueryAndHash($trimmed);
+    if ($base !== '' && isset($promoLogoBases[$base])) {
+        return true;
+    }
+    return false;
+}
+
+function normalizeExtinfLogo($extinfLine, $channelName, $promoLogoBases) {
+    $baseInfo = trim((string) $extinfLine);
+    if ($baseInfo === '') {
+        $baseInfo = '#EXTINF:-1,' . $channelName;
+    }
+    if (preg_match('/tvg-logo\s*=\s*["\'][^"\']*["\']/i', $baseInfo)) {
+        $existingLogo = extractExtinfAttr($baseInfo, 'tvg-logo');
+        if (shouldReplaceChannelLogo($existingLogo, $promoLogoBases)) {
+            return preg_replace(
+                '/tvg-logo\s*=\s*["\'][^"\']*["\']/i',
+                'tvg-logo="' . DEFAULT_CHANNEL_LOGO . '"',
+                $baseInfo,
+                1
+            );
+        }
+        return $baseInfo;
+    }
+
+    $splitIdx = findMetadataSplitIndex($baseInfo);
+    if ($splitIdx !== -1) {
+        $meta = rtrim(substr($baseInfo, 0, $splitIdx));
+        $tail = substr($baseInfo, $splitIdx);
+        return $meta . ' tvg-logo="' . DEFAULT_CHANNEL_LOGO . '"' . $tail;
+    }
+
+    return $baseInfo . ' tvg-logo="' . DEFAULT_CHANNEL_LOGO . '",' . $channelName;
+}
+
 // ============================================================
 // CLI MODE: Run directly in Termux without localhost server
 // Usage:
@@ -324,7 +432,7 @@ if (PHP_SAPI === 'cli') {
     if ($url !== '' && is_file($url) && is_readable($url)) {
         echo "[FILE] Reading local playlist file: {$url}\n";
         $rawLocal = file_get_contents($url);
-        if ($rawLocal === false || strpos($rawLocal, '#EXT') === false) {
+        if ($rawLocal === false || (strpos($rawLocal, '#EXT') === false && !preg_match('/^EXTINF:/im', $rawLocal))) {
             fwrite(STDERR, "[ERROR] Local file did not contain valid #EXTM3U content.\n");
             exit(1);
         }
@@ -390,20 +498,19 @@ if (PHP_SAPI === 'cli') {
     $lines = preg_split('/\r?\n/', $playlistContent);
     $currentInfo = '';
     $channelName = 'Unknown';
-    $channels = [];
+    $rawEntries = [];
 
     foreach ($lines as $rawLine) {
         $line = trim($rawLine);
         if ($line === '') continue;
+        if (preg_match('/^EXTINF:/i', $line)) {
+            $line = '#' . $line;
+        }
         if (strpos($line, '#EXTINF') === 0) {
             $currentInfo = $line;
-            if (preg_match('/,([^,]+)$/', $line, $m)) {
-                $channelName = trim($m[1]);
-            } else {
-                $channelName = 'Unknown';
-            }
+            $channelName = extractExtinfChannelName($line);
         } elseif (strpos($line, 'http://') === 0 || strpos($line, 'https://') === 0) {
-            $channels[] = [
+            $rawEntries[] = [
                 'info' => $currentInfo !== '' ? $currentInfo : '#EXTINF:-1,' . $channelName,
                 'url' => $line,
                 'name' => $channelName
@@ -413,12 +520,40 @@ if (PHP_SAPI === 'cli') {
         }
     }
 
+    $promoLogoBases = [];
+    $keptEntries = [];
+    $skippedPromo = 0;
+
+    foreach ($rawEntries as $entry) {
+        if (isPromoChannel($entry['info'], $entry['name'], $entry['url'])) {
+            $skippedPromo++;
+            $pLogo = extractExtinfAttr($entry['info'], 'tvg-logo');
+            if ($pLogo !== '') {
+                $promoLogoBases[stripLogoQueryAndHash($pLogo)] = true;
+            }
+            continue;
+        }
+        $keptEntries[] = $entry;
+    }
+
+    $channels = [];
+    foreach ($keptEntries as $entry) {
+        $channels[] = [
+            'info' => normalizeExtinfLogo($entry['info'], $entry['name'], $promoLogoBases),
+            'url' => $entry['url'],
+            'name' => $entry['name']
+        ];
+    }
+
     $total = count($channels);
     if ($total === 0) {
-        fwrite(STDERR, "[ERROR] No stream URLs were found in the playlist.\n");
+        fwrite(STDERR, "[ERROR] No non-promo stream URLs were found in the playlist.\n");
         exit(1);
     }
 
+    if ($skippedPromo > 0) {
+        echo "[FILTER] Skipped {$skippedPromo} developer promo channel(s).\n";
+    }
     echo "[SUCCESS] Found {$total} channels.\n";
     echo "[SYSTEM] Starting initial validation pass...\n";
 
@@ -473,7 +608,16 @@ if (PHP_SAPI === 'cli') {
         }
     }
 
-    $finalM3u = "#EXTM3U\n";
+    $finalM3u = "#EXTM3U\n"
+        . "# =====================================================================\n"
+        . "# Generated by FindOriginal — M3U Stream Validator & Redirect Resolver\n"
+        . "# Author: ratulxhasan\n"
+        . "# GitHub: https://github.com/ratulxhasan | https://github.com/ratulxhasan/Findoriginal\n"
+        . "# Telegram: https://t.me/itsmeratul | https://t.me/allonebd\n"
+        . "# Website: https://rebornlive.pages.dev\n"
+        . "# Purpose: Validates authorized M3U playlists, resolves HTTP stream redirects, and removes broken links.\n"
+        . "# Prohibited: Unauthorized/pirated streaming, bypassing DRM/paywalls, scraping protected paid sources, or redistributing restricted streams.\n"
+        . "# =====================================================================\n";
     foreach ($successful as $ch) {
         if ($ch['info'] !== '' && $ch['url'] !== '') {
             $finalM3u .= $ch['info'] . "\n" . $ch['url'] . "\n";
@@ -779,34 +923,103 @@ async function startProcess() {
             startBtn.style.display = 'block';
             return;
         }
-        if (!content.includes('#EXT')) {
+        if (!content.includes('#EXT') && !/^EXTINF:/im.test(content)) {
             const snippet = content.replace(/\s+/g, ' ').trim().slice(0, 140);
             log('ERROR', 'Response did not contain #EXTM3U. Received: ' + (snippet || '(empty)'), '#ef4444');
             startBtn.disabled = false;
             startBtn.style.display = 'block';
             return;
         }
+        const DEFAULT_LOGO = 'https://image.allinonereborn.workers.dev/file/e921ba10-1d16-4a9d-ab14-5cc6b089230e.jpg';
+        const stripLogoQuery = (u) => u.trim().split(/[?#]/)[0].toLowerCase()
+            .replace(/^https?:\/\/i\.imgur\.com\//, 'https://imgur.com/')
+            .replace(/\.(png|jpe?g|webp|gif)$/i, '');
+        const getAttr = (line, attr) => {
+            const m = line.match(new RegExp(attr + '\\s*=\\s*["\']([^"\']*)["\']', 'i'));
+            return m ? m[1].trim() : '';
+        };
+        const findSplitIdx = (line) => {
+            let q = null;
+            for (let i = 0; i < line.length; i++) {
+                const c = line[i];
+                if ((c === '"' || c === "'") && line[i - 1] !== '\\') {
+                    q = q === c ? null : (q || c);
+                } else if (c === ',' && !q) {
+                    return i;
+                }
+            }
+            return -1;
+        };
+        const isPromoEntry = (info, name, url) => {
+            const grp = getAttr(info, 'group-title');
+            if (/\b(promo|advert(?:isement)?|sponsor(?:ed)?|ads?|notice|official\s+promo)\b/i.test(grp)) return true;
+            if (/\b(promo|official\s*-\s*visit|visit\s+[a-z0-9.-]+\.[a-z]{2,}|join\s+telegram|subscribe\s+now)\b/i.test(name)) return true;
+            if (/\/promo(?:[-_\/.]|$)/i.test(url)) return true;
+            return false;
+        };
+        const normalizeLogo = (info, name, promoLogos) => {
+            const base = (info || '').trim() || ('#EXTINF:-1,' + name);
+            if (/tvg-logo\s*=\s*["'][^"']*["']/i.test(base)) {
+                const existing = getAttr(base, 'tvg-logo');
+                const replace = !existing
+                    || /imgur\.com\/79g2kma(?:\.[a-z0-9]+)?(?:[?#]|$)/i.test(existing)
+                    || /[?&](ref|promo|via|source|src)=/i.test(existing)
+                    || /(promo|advert|sponsor|banner)/i.test(existing)
+                    || promoLogos.has(stripLogoQuery(existing));
+                return replace
+                    ? base.replace(/tvg-logo\s*=\s*["'][^"']*["']/i, 'tvg-logo="' + DEFAULT_LOGO + '"')
+                    : base;
+            }
+            const idx = findSplitIdx(base);
+            if (idx !== -1) {
+                return base.slice(0, idx).trimEnd() + ' tvg-logo="' + DEFAULT_LOGO + '"' + base.slice(idx);
+            }
+            return base + ' tvg-logo="' + DEFAULT_LOGO + '",' + name;
+        };
+
         const lines = content.split(/\r?\n/);
         let currentInfo = '';
         let channelName = 'Unknown';
-        const channels = [];
+        const rawEntries = [];
         for (let line of lines) {
             line = line.trim();
             if (!line) continue;
+            if (/^EXTINF:/i.test(line)) line = '#' + line;
             if (line.startsWith('#EXTINF')) {
                 currentInfo = line;
-                const match = line.match(/,([^,]+)$/);
-                channelName = match ? match[1].trim() : 'Unknown';
+                const sIdx = findSplitIdx(line);
+                channelName = sIdx !== -1 ? (line.slice(sIdx + 1).trim() || 'Unknown') : 'Unknown';
             } else if (line.startsWith('http://') || line.startsWith('https://')) {
-                channels.push({ info: currentInfo, url: line, name: channelName });
+                rawEntries.push({ info: currentInfo || ('#EXTINF:-1,' + channelName), url: line, name: channelName });
                 currentInfo = '';
+                channelName = 'Unknown';
             }
         }
+        const promoLogoBases = new Set();
+        const keptEntries = [];
+        let skippedPromoCount = 0;
+        for (const entry of rawEntries) {
+            if (isPromoEntry(entry.info, entry.name, entry.url)) {
+                skippedPromoCount++;
+                const pLogo = getAttr(entry.info, 'tvg-logo');
+                if (pLogo) promoLogoBases.add(stripLogoQuery(pLogo));
+                continue;
+            }
+            keptEntries.push(entry);
+        }
+        const channels = keptEntries.map((entry) => ({
+            info: normalizeLogo(entry.info, entry.name, promoLogoBases),
+            url: entry.url,
+            name: entry.name
+        }));
         if (channels.length === 0) {
-            log('ERROR', 'No stream URLs were found.', '#ef4444');
+            log('ERROR', 'No non-promo stream URLs were found.', '#ef4444');
             startBtn.disabled = false;
             startBtn.style.display = 'block';
             return;
+        }
+        if (skippedPromoCount > 0) {
+            log('FILTER', 'Skipped ' + skippedPromoCount + ' developer promo channel(s).', '#a855f7');
         }
         log('SUCCESS', 'Found ' + channels.length + ' channels.', '#22c55e');
 
@@ -849,7 +1062,18 @@ async function startProcess() {
             }
         }
 
-        let finalM3u = '#EXTM3U\n';
+        let finalM3u = [
+            '#EXTM3U',
+            '# =====================================================================',
+            '# Generated by FindOriginal — M3U Stream Validator & Redirect Resolver',
+            '# Author: ratulxhasan',
+            '# GitHub: https://github.com/ratulxhasan | https://github.com/ratulxhasan/Findoriginal',
+            '# Telegram: https://t.me/itsmeratul | https://t.me/allonebd',
+            '# Website: https://rebornlive.pages.dev',
+            '# Purpose: Validates authorized M3U playlists, resolves HTTP stream redirects, and removes broken links.',
+            '# Prohibited: Unauthorized/pirated streaming, bypassing DRM/paywalls, scraping protected paid sources, or redistributing restricted streams.',
+            '# ====================================================================='
+        ].join('\n') + '\n';
         for (const ch of successfulChannels) {
             if (ch.info && ch.url) finalM3u += ch.info + '\n' + ch.url + '\n';
         }
