@@ -1,0 +1,6 @@
+{
+  "name": "SkyM3U Smart Extractor",
+  "description": "Extract, resolve, and recover direct M3U playlist stream URLs with automated multi-pass retries and Termux PHP setup guide.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

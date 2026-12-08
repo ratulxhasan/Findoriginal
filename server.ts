@@ -1,0 +1,491 @@
+import express from 'express';
+import type { Request, Response } from 'express';
+import dns from 'node:dns/promises';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const DEFAULT_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/139.0 Safari/537.36';
+const DEFAULT_REFERER = 'https://skym3u.dev/';
+const MAX_PLAYLIST_BYTES = 10 * 1024 * 1024; // 10 MB
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const MAX_SESSIONS = 500;
+
+interface CookieSession {
+  cookies: Map<string, string>;
+  updatedAt: number;
+}
+
+const sessionJars = new Map<string, CookieSession>();
+
+function pruneOldSessions(): void {
+  const now = Date.now();
+  for (const [id, entry] of sessionJars.entries()) {
+    if (now - entry.updatedAt > SESSION_TTL_MS) {
+      sessionJars.delete(id);
+    }
+  }
+  if (sessionJars.size > MAX_SESSIONS) {
+    const oldestKey = sessionJars.keys().next().value;
+    if (oldestKey) {
+      sessionJars.delete(oldestKey);
+    }
+  }
+}
+
+function getSessionCookies(sessionId: string): Map<string, string> {
+  pruneOldSessions();
+  let session = sessionJars.get(sessionId);
+  if (!session) {
+    session = { cookies: new Map<string, string>(), updatedAt: Date.now() };
+    sessionJars.set(sessionId, session);
+  } else {
+    session.updatedAt = Date.now();
+  }
+  return session.cookies;
+}
+
+function formatCookieHeader(cookies: Map<string, string>): string | undefined {
+  if (cookies.size === 0) return undefined;
+  return Array.from(cookies.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
+
+function absorbSetCookies(headers: Headers, jar: Map<string, string>): void {
+  const getSetCookie = (headers as unknown as { getSetCookie?: () => string[] }).getSetCookie;
+  const setCookieLines = typeof getSetCookie === 'function' ? getSetCookie.call(headers) : [];
+  if (setCookieLines.length === 0) {
+    const single = headers.get('set-cookie');
+    if (single) setCookieLines.push(single);
+  }
+  for (const line of setCookieLines) {
+    const firstPart = line.split(';')[0]?.trim();
+    if (!firstPart) continue;
+    const eqIndex = firstPart.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const name = firstPart.slice(0, eqIndex).trim();
+    const value = firstPart.slice(eqIndex + 1).trim();
+    if (name) {
+      jar.set(name, value);
+    }
+  }
+}
+
+function isPrivateOrDisallowedIp(ip: string): boolean {
+  const normalized = ip.toLowerCase();
+
+  // Handle IPv4-mapped IPv6 addresses like ::ffff:127.0.0.1
+  if (normalized.startsWith('::ffff:')) {
+    return isPrivateOrDisallowedIp(normalized.slice(7));
+  }
+
+  if (net.isIPv4(normalized)) {
+    const parts = normalized.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    // 0.0.0.0/8 (this network)
+    if (a === 0) return true;
+    // 10.0.0.0/8 (private)
+    if (a === 10) return true;
+    // 100.64.0.0/10 (carrier-grade NAT)
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    // 127.0.0.0/8 (loopback)
+    if (a === 127) return true;
+    // 169.254.0.0/16 (link-local / cloud metadata)
+    if (a === 169 && b === 254) return true;
+    // 172.16.0.0/12 (private)
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    // 192.0.0.0/24, 192.0.2.0/24
+    if (a === 192 && b === 0) return true;
+    // 192.168.0.0/16 (private)
+    if (a === 192 && b === 168) return true;
+    // 198.18.0.0/15 (benchmarking)
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    // 224.0.0.0/4 (multicast) and 240.0.0.0/4 (reserved)
+    if (a >= 224) return true;
+    return false;
+  }
+
+  if (net.isIPv6(normalized)) {
+    if (normalized === '::' || normalized === '::1') return true;
+    // Unique local (fc00::/7)
+    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
+    // Link-local (fe80::/10)
+    if (/^fe[89ab]/i.test(normalized)) return true;
+    // Multicast (ff00::/8)
+    if (normalized.startsWith('ff')) return true;
+    return false;
+  }
+
+  return true;
+}
+
+async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('Invalid URL format');
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only HTTP and HTTPS URLs are supported');
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new Error('URLs containing credentials are not permitted');
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
+  ) {
+    throw new Error('Local or internal hostnames are not permitted');
+  }
+
+  if (net.isIP(host)) {
+    if (isPrivateOrDisallowedIp(host)) {
+      throw new Error('Private or reserved IP addresses are not permitted');
+    }
+    return parsed;
+  }
+
+  let addresses: Array<{ address: string; family: number }>;
+  try {
+    addresses = await dns.lookup(host, { all: true });
+  } catch {
+    throw new Error(`Unable to resolve hostname: ${host}`);
+  }
+
+  if (!addresses || addresses.length === 0) {
+    throw new Error(`No DNS records found for hostname: ${host}`);
+  }
+
+  for (const record of addresses) {
+    if (isPrivateOrDisallowedIp(record.address)) {
+      throw new Error('Target resolves to a private or restricted network address');
+    }
+  }
+
+  return parsed;
+}
+
+function sanitizeReferer(rawReferer: unknown): string {
+  if (typeof rawReferer !== 'string' || !rawReferer.trim()) {
+    return DEFAULT_REFERER;
+  }
+  try {
+    const parsed = new URL(rawReferer.trim());
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Fallback to default referer
+  }
+  return DEFAULT_REFERER;
+}
+
+function sanitizeSessionId(rawSessionId: unknown): string {
+  if (typeof rawSessionId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(rawSessionId)) {
+    return rawSessionId;
+  }
+  return 'default';
+}
+
+async function fetchWithSafeRedirects(
+  initialUrl: string,
+  jar: Map<string, string>,
+  referer: string,
+  timeoutMs: number,
+  maxRedirects = 5
+): Promise<{ response: globalThis.Response; finalUrl: string }> {
+  let currentUrl = initialUrl;
+
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const safeUrl = await assertSafePublicUrl(currentUrl);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    const headers: Record<string, string> = {
+      'User-Agent': DEFAULT_USER_AGENT,
+      Referer: referer,
+      Accept: '*/*',
+    };
+    const cookieHeader = formatCookieHeader(jar);
+    if (cookieHeader) {
+      headers.Cookie = cookieHeader;
+    }
+
+    let response: globalThis.Response;
+    try {
+      response = await fetch(safeUrl.toString(), {
+        method: 'GET',
+        headers,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    absorbSetCookies(response.headers, jar);
+
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location) {
+        return { response, finalUrl: currentUrl };
+      }
+      await response.body?.cancel();
+      currentUrl = new URL(location, safeUrl).toString();
+      continue;
+    }
+
+    return { response, finalUrl: currentUrl };
+  }
+
+  throw new Error('Too many redirects while fetching playlist');
+}
+
+async function resolveSingleLink(
+  rawUrl: string,
+  jar: Map<string, string>,
+  referer: string
+): Promise<{ success: boolean; original: string; code: number; error: string | null }> {
+  let safeUrl: URL;
+  try {
+    safeUrl = await assertSafePublicUrl(rawUrl);
+  } catch (err) {
+    return {
+      success: false,
+      original: rawUrl,
+      code: 0,
+      error: err instanceof Error ? err.message : 'Invalid URL',
+    };
+  }
+
+  const runProbe = async (method: 'HEAD' | 'GET') => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+
+    const headers: Record<string, string> = {
+      'User-Agent': DEFAULT_USER_AGENT,
+      Referer: referer,
+      Accept: '*/*',
+      Connection: 'keep-alive',
+    };
+    const cookieHeader = formatCookieHeader(jar);
+    if (cookieHeader) {
+      headers.Cookie = cookieHeader;
+    }
+
+    try {
+      const res = await fetch(safeUrl.toString(), {
+        method,
+        headers,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      absorbSetCookies(res.headers, jar);
+      await res.body?.cancel();
+      return res;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    let res = await runProbe('HEAD');
+
+    // Fallback to header-only GET if origin rejects HEAD with 405 Method Not Allowed
+    if (res.status === 405) {
+      res = await runProbe('GET');
+    }
+
+    const code = res.status;
+
+    if ([301, 302, 303, 307, 308].includes(code)) {
+      const locationRaw = res.headers.get('location')?.trim();
+      if (locationRaw) {
+        try {
+          const resolvedUrl = new URL(locationRaw, safeUrl);
+          if (resolvedUrl.protocol === 'http:' || resolvedUrl.protocol === 'https:') {
+            return {
+              success: true,
+              original: resolvedUrl.toString(),
+              code,
+              error: null,
+            };
+          }
+        } catch {
+          // Fall through to missing/invalid location error
+        }
+      }
+
+      return {
+        success: false,
+        original: rawUrl,
+        code,
+        error: 'Redirect detected, but the Location header is missing or invalid',
+      };
+    }
+
+    if (code >= 200 && code < 300) {
+      return {
+        success: true,
+        original: rawUrl,
+        code,
+        error: null,
+      };
+    }
+
+    return {
+      success: false,
+      original: rawUrl,
+      code,
+      error: `HTTP ${code}`,
+    };
+  } catch (err) {
+    const message =
+      err instanceof Error
+        ? err.name === 'AbortError'
+          ? 'Request timed out (15s)'
+          : err.message
+        : 'Network request failed';
+    return {
+      success: false,
+      original: rawUrl,
+      code: 0,
+      error: message,
+    };
+  }
+}
+
+async function readTextLimited(response: globalThis.Response, maxBytes: number): Promise<string> {
+  if (!response.body) {
+    return '';
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error('Playlist exceeds maximum allowed size (10 MB)');
+      }
+      chunks.push(value);
+    }
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder('utf-8').decode(combined);
+}
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+
+  app.post('/api/fetch-playlist', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const sessionId = sanitizeSessionId(req.body?.sessionId);
+    const referer = sanitizeReferer(req.body?.referer);
+
+    if (!rawUrl) {
+      res.status(400).json({ error: 'Please provide a playlist URL.' });
+      return;
+    }
+
+    const jar = getSessionCookies(sessionId);
+
+    try {
+      const { response, finalUrl } = await fetchWithSafeRedirects(rawUrl, jar, referer, 20000);
+      if (!response.ok) {
+        await response.body?.cancel();
+        res.status(502).json({
+          error: `Remote server returned HTTP ${response.status}`,
+        });
+        return;
+      }
+
+      const content = await readTextLimited(response, MAX_PLAYLIST_BYTES);
+      res.json({
+        content,
+        finalUrl,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.name === 'AbortError'
+            ? 'Playlist fetch timed out (20s)'
+            : err.message
+          : 'Failed to fetch playlist';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  app.post('/api/resolve-link', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const sessionId = sanitizeSessionId(req.body?.sessionId);
+    const referer = sanitizeReferer(req.body?.referer);
+
+    if (!rawUrl) {
+      res.status(400).json({
+        success: false,
+        original: '',
+        code: 0,
+        error: 'URL is required',
+      });
+      return;
+    }
+
+    const jar = getSessionCookies(sessionId);
+    const result = await resolveSingleLink(rawUrl, jar, referer);
+    res.json(result);
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer } = await import('vite');
+    const vite = await createServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`SkyM3U Smart Extractor listening on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Server startup failed:', err);
+  process.exit(1);
+});
