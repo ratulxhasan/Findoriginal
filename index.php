@@ -5,6 +5,8 @@
 // Intended strictly for validating authorized M3U playlists.
 // ============================================================
 
+@ini_set('display_errors', '0');
+
 $tempDir = sys_get_temp_dir();
 if ($tempDir && is_dir($tempDir) && is_writable($tempDir)) {
     $cookie_file = rtrim($tempDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'm3u_validator_cookie.txt';
@@ -129,7 +131,7 @@ function fetchPlaylistOnce($url, $cookie_file, $referer = '') {
     $content = curl_exec($ch);
     $curlError = curl_error($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    unset($ch);
 
     return [
         'ok' => $content !== false && $httpCode >= 200 && $httpCode < 400,
@@ -186,7 +188,7 @@ function resolveUrl($url, $cookie_file, $referer = '') {
         $response = curl_exec($ch);
         $curl_error = curl_error($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        unset($ch);
 
         if ($response === false) {
             $lastResult = [
