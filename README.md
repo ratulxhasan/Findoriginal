@@ -58,6 +58,56 @@ Instead of immediately discarding failing streams or polluting the output file, 
 
 ---
 
+## Package Requirements
+
+### 1. Termux Packages (Android)
+| Package | Purpose |
+| :--- | :--- |
+| `git` | Clone and update the repository (`git clone`, `git pull`) |
+| `php` | Built-in PHP localhost server (`php -S`) and runtime |
+| `curl` | Network transfer support and diagnostics |
+| `nano` | Optional terminal text editor |
+
+**Install all Termux packages in one command:**
+```bash
+pkg update -y && pkg upgrade -y && pkg install git php curl nano -y
+```
+
+### 2. Required PHP Extensions (`index.php`)
+| Extension | Purpose |
+| :--- | :--- |
+| `curl` | Fetches master `.m3u` playlists and inspects HTTP `3xx` `Location` headers |
+| `zlib` | Required by `gzinflate()` for runtime payload execution |
+| `json` | Encodes API responses (`/resolve_link`) |
+
+*(These extensions are included by default in Termux `php`. Verify with the command below.)*
+
+**Check active PHP extensions:**
+```bash
+php -m | grep -E "curl|zlib|json"
+```
+
+**On Ubuntu / Debian Linux (if not using Termux):**
+```bash
+sudo apt update && sudo apt install -y git php php-curl
+```
+
+### 3. Node.js Requirements *(Optional Web UI Mode)*
+Required only if running the React + Express dashboard (`server.ts`):
+- **Node.js `v20+` / `v22+`** and **npm**
+
+**Install Node.js in Termux:**
+```bash
+pkg install nodejs -y
+```
+
+**Install project dependencies:**
+```bash
+npm install
+```
+
+---
+
 ## Termux Localhost Setup (Android)
 
 ### 1. Update & Install Packages
@@ -107,6 +157,49 @@ http://127.0.0.1:8080
   git pull
   ```
   Then restart the PHP server.
+
+---
+
+## Troubleshooting (Beginner Fixes)
+
+### Error: `CANNOT LINK EXECUTABLE "php": library "libicuio.so.79" not found`
+This happens when `php` is updated in Termux while its `libicu` dependency is still on an older version.
+
+**Fix 1 — Upgrade & Reinstall `libicu` + `php`:**
+```bash
+pkg update -y && pkg upgrade -y
+pkg reinstall libicu php -y
+```
+
+**Fix 2 — If the error persists, switch the Termux repository mirror:**
+```bash
+termux-change-repo
+```
+Select **Main repository** (or a fresh official mirror) and press **OK**, then run:
+```bash
+pkg update -y && pkg upgrade -y
+pkg reinstall libicu php -y
+php -v
+```
+
+> **Note:** Make sure you installed Termux from **GitHub Releases** or **F-Droid**, not the outdated Google Play Store version.
+
+---
+
+### Error: `404 Not Found` or Blank Page at `http://127.0.0.1:8080`
+- Make sure you ran `cd Findoriginal` **before** starting `php -S 127.0.0.1:8080`.
+- In this repository, `index.php` is in the **root** folder—do **not** add `-t public`.
+- Check that `index.php` is present in your current folder:
+  ```bash
+  ls -la
+  ```
+
+### Error: `Address already in use`
+Another server is already running on port `8080`. Either stop it with `CTRL + C` or use another port (e.g., `8081`):
+```bash
+php -S 127.0.0.1:8081
+```
+Then open `http://127.0.0.1:8081` in Chrome.
 
 ---
 
