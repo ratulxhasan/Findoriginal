@@ -141,6 +141,18 @@ function fetchPlaylistOnce($url, $cookie_file, $referer = '') {
     ];
 }
 
+function extractRemoteErrorReason($content) {
+    $trimmed = trim((string) $content);
+    if ($trimmed === '' || preg_match('/^<\s*(!doctype|html|head|body)/i', $trimmed)) {
+        return '';
+    }
+    $plain = trim(preg_replace('/\s+/', ' ', strip_tags($trimmed)));
+    if ($plain === '') {
+        return '';
+    }
+    return substr($plain, 0, 140);
+}
+
 // ------------------------------------------------------------
 // Helper: Resolve a single stream URL
 // ------------------------------------------------------------
@@ -305,7 +317,9 @@ if (PHP_SAPI === 'cli') {
         if ($lastAttempt && $lastAttempt['error'] !== '') {
             fwrite(STDERR, "[ERROR] Failed to fetch playlist: " . $lastAttempt['error'] . "\n");
         } elseif ($lastAttempt && !$lastAttempt['ok']) {
-            fwrite(STDERR, "[ERROR] Remote server returned HTTP " . $lastAttempt['code'] . " (try passing a Referer).\n");
+            $reason = extractRemoteErrorReason($lastAttempt['content']);
+            $suffix = $reason !== '' ? ': ' . $reason : ' (try passing a Referer)';
+            fwrite(STDERR, "[ERROR] Remote server returned HTTP " . $lastAttempt['code'] . $suffix . ".\n");
         } else {
             $snippet = $lastAttempt ? trim(preg_replace('/\s+/', ' ', $lastAttempt['content'])) : '';
             fwrite(STDERR, "[ERROR] Response did not contain #EXTM3U. Received: " . substr($snippet ?: '(empty)', 0, 140) . "\n");
@@ -477,7 +491,9 @@ if (isset($_GET['action']) && $_GET['action'] === 'fetch_playlist') {
         echo 'Failed to fetch playlist: ' . $lastAttempt['error'];
     } else {
         $code = $lastAttempt ? $lastAttempt['code'] : 0;
-        echo 'Remote server returned HTTP ' . $code . ' (try specifying a Referer header)';
+        $reason = $lastAttempt ? extractRemoteErrorReason($lastAttempt['content']) : '';
+        $suffix = $reason !== '' ? ': ' . $reason : ' (try specifying a Referer header)';
+        echo 'Remote server returned HTTP ' . $code . $suffix;
     }
     exit;
 }

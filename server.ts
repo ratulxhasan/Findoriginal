@@ -456,6 +456,7 @@ async function startServer(): Promise<void> {
     try {
       const candidates = getRefererCandidates(rawUrl, referer);
       let lastErrorStatus = 0;
+      let lastErrorReason = '';
       let lastContent = '';
       let lastFinalUrl = rawUrl;
 
@@ -464,7 +465,37 @@ async function startServer(): Promise<void> {
         lastFinalUrl = finalUrl;
         if (!response.ok) {
           lastErrorStatus = response.status;
-          await response.body?.cancel();
+          try {
+            const reader = response.body?.getReader();
+            if (reader) {
+              const chunks: Uint8Array[] = [];
+              let bytes = 0;
+              while (bytes < 1024) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value) {
+                  chunks.push(value.subarray(0, 1024 - bytes));
+                  bytes += value.byteLength;
+                }
+              }
+              await reader.cancel().catch(() => {});
+              const combined = new Uint8Array(bytes > 1024 ? 1024 : bytes);
+              let off = 0;
+              for (const chunk of chunks) {
+                combined.set(chunk, off);
+                off += chunk.byteLength;
+              }
+              const errText = new TextDecoder('utf-8').decode(combined).trim();
+              if (errText && !/^<\s*(!doctype|html|head|body)/i.test(errText)) {
+                const stripped = errText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+                if (stripped) {
+                  lastErrorReason = stripped.slice(0, 140);
+                }
+              }
+            }
+          } catch {
+            // Ignore body read error on failed upstream response
+          }
           continue;
         }
         const content = await readTextLimited(response, MAX_PLAYLIST_BYTES);
@@ -488,7 +519,9 @@ async function startServer(): Promise<void> {
       }
 
       res.status(502).json({
-        error: `Remote server returned HTTP ${lastErrorStatus || 502}`,
+        error: lastErrorReason
+          ? `Remote server returned HTTP ${lastErrorStatus || 502}: ${lastErrorReason}`
+          : `Remote server returned HTTP ${lastErrorStatus || 502}`,
       });
     } catch (err) {
       const message =
