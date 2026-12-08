@@ -464,6 +464,25 @@ async function startServer(): Promise<void> {
     res.json(result);
   });
 
+  // Block direct HTTP access to PHP files, server code, dotfiles, and raw artifacts
+  app.use((req: Request, res: Response, next) => {
+    const reqPath = req.path.toLowerCase();
+    if (
+      reqPath.endsWith('.php') ||
+      reqPath.startsWith('/.env') ||
+      reqPath.startsWith('/.git') ||
+      reqPath.startsWith('/assets/aistudio') ||
+      reqPath === '/server.ts' ||
+      reqPath === '/package.json' ||
+      reqPath === '/package-lock.json' ||
+      reqPath === '/readme.md'
+    ) {
+      res.status(404).send('Not found');
+      return;
+    }
+    next();
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer } = await import('vite');
     const vite = await createServer({

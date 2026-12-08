@@ -133,6 +133,14 @@ Open `http://127.0.0.1:3000` in your browser.
 
 ---
 
+## License
+
+**All Rights Reserved © 2026 [ratulxhasan](https://github.com/ratulxhasan)**
+
+This project is proprietary software. Unauthorized copying, redistribution, modification, or re-uploading of any script in this repository without explicit permission from the author is strictly prohibited. See the [LICENSE](./LICENSE) file for full terms.
+
+---
+
 <div align="center">
 
 Made for fast local M3U resolution · [ratulxhasan/Findoriginal](https://github.com/ratulxhasan/Findoriginal)

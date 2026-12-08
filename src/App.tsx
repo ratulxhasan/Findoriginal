@@ -3,7 +3,6 @@ import { Download } from 'lucide-react';
 import { ChannelTable } from './components/ChannelTable';
 import { ExtractorWorkspace } from './components/ExtractorWorkspace';
 import { TermuxGuide } from './components/TermuxGuide';
-import { CLEAN_PHP_SOURCE } from './data/phpSource';
 import type {
   DelayPreset,
   ExtractionPhase,
@@ -468,18 +467,6 @@ export default function App() {
     window.URL.revokeObjectURL(url);
   }, [finalM3u]);
 
-  const handleDownloadPhp = useCallback(() => {
-    const blob = new Blob([CLEAN_PHP_SOURCE], { type: 'application/x-httpd-php' });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'index.php';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
-  }, []);
-
   return (
     <div className="min-h-screen bg-[#0B1120] text-slate-100">
       {/* Top Bar Contract: [Brand] — [Nav links] — [1 primary action] */}
@@ -533,26 +520,15 @@ export default function App() {
           </nav>
 
           <div className="flex items-center shrink-0">
-            {resolvedCount > 0 && activeView !== 'termux' ? (
-              <button
-                type="button"
-                disabled={isRunning}
-                onClick={handleDownloadM3u}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download M3U
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleDownloadPhp}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-600 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download index.php
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={resolvedCount === 0 || isRunning}
+              onClick={handleDownloadM3u}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download M3U
+            </button>
           </div>
         </div>
 
@@ -628,7 +604,7 @@ export default function App() {
           />
         )}
 
-        {activeView === 'termux' && <TermuxGuide onDownloadPhp={handleDownloadPhp} />}
+        {activeView === 'termux' && <TermuxGuide />}
       </main>
     </div>
   );

@@ -1,10 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy, Download, ExternalLink } from 'lucide-react';
-import { CLEAN_PHP_SOURCE } from '../data/phpSource';
-
-interface TermuxGuideProps {
-  onDownloadPhp: () => void;
-}
+import { Check, Copy, ExternalLink } from 'lucide-react';
 
 interface CommandBlockProps {
   command: string;
@@ -45,61 +40,24 @@ function CommandBlock({ command }: CommandBlockProps) {
   );
 }
 
-export function TermuxGuide({ onDownloadPhp }: TermuxGuideProps) {
+export function TermuxGuide() {
   const [username, setUsername] = useState('ratulxhasan');
   const [repository, setRepository] = useState('Findoriginal');
-  const [showPhpSource, setShowPhpSource] = useState(false);
-  const [copiedPhp, setCopiedPhp] = useState(false);
 
   const safeUser = username.trim() || 'ratulxhasan';
   const safeRepo = repository.trim() || 'Findoriginal';
 
-  const handleCopyPhp = async () => {
-    await navigator.clipboard.writeText(CLEAN_PHP_SOURCE);
-    setCopiedPhp(true);
-    setTimeout(() => setCopiedPhp(false), 1800);
-  };
-
   return (
     <div className="space-y-6">
-      {/* Header & PHP Download */}
+      {/* Header & Repo Customizer */}
       <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-slate-100 text-balance">
-              GitHub to Termux PHP Localhost Setup Guide
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Run the standalone <span className="font-mono text-slate-300">index.php</span> extractor directly on Android via Termux and Chrome without any VPS.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onDownloadPhp}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Download className="h-4 w-4" />
-              Download index.php
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPhpSource((prev) => !prev)}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/70 px-3.5 py-2 text-sm font-medium text-slate-200 transition-colors hover:border-slate-600 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {showPhpSource ? (
-                <>
-                  <ChevronUp className="h-4 w-4" />
-                  Hide PHP Source
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="h-4 w-4" />
-                  View PHP Source
-                </>
-              )}
-            </button>
-          </div>
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-100 text-balance">
+            GitHub to Termux PHP Localhost Setup Guide
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Run your repository locally on Android via Termux and Chrome without any VPS.
+          </p>
         </div>
 
         {/* Repository Customizer */}
@@ -131,34 +89,6 @@ export function TermuxGuide({ onDownloadPhp }: TermuxGuideProps) {
             />
           </div>
         </div>
-
-        {showPhpSource && (
-          <div className="mt-5 border-t border-slate-800 pt-4">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-mono text-xs text-slate-400">index.php (standalone PHP + HTML)</span>
-              <button
-                type="button"
-                onClick={handleCopyPhp}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-slate-100 cursor-pointer"
-              >
-                {copiedPhp ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    Copied PHP
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy PHP
-                  </>
-                )}
-              </button>
-            </div>
-            <pre className="max-h-80 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-300">
-              {CLEAN_PHP_SOURCE}
-            </pre>
-          </div>
-        )}
       </section>
 
       {/* 9-Step Setup Guide + Important Notes */}
