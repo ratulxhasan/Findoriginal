@@ -79,18 +79,34 @@ function getRefererCandidates($url, $explicitReferer = '') {
         if (count($labels) >= 3) {
             $parentHost = implode('.', array_slice($labels, 1));
             $candidates[] = $scheme . '://' . $parentHost . '/';
+            if (strpos($parentHost, 'www.') !== 0) {
+                $candidates[] = $scheme . '://www.' . $parentHost . '/';
+            }
         }
     }
     $candidates[] = '';
     return array_values(array_unique($candidates));
 }
 
+function getDefaultUserAgent() {
+    return 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
+}
+
+function getPlayerUserAgents() {
+    return [
+        'VLC/3.0.20 LibVLC/3.0.20',
+        'OTT Navigator/1.6.9 (Linux;Android 13)',
+        'Lavf/60.16.100',
+    ];
+}
+
 // ------------------------------------------------------------
 // Helper: Build request headers
 // ------------------------------------------------------------
-function buildHeaders($referer = '', $keepAlive = false) {
+function buildHeaders($referer = '', $keepAlive = false, $userAgent = '') {
+    $ua = $userAgent !== '' ? $userAgent : getDefaultUserAgent();
     $headers = [
-        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/139.0 Safari/537.36',
+        'User-Agent: ' . $ua,
         'Accept: */*',
     ];
     if ($referer !== '') {
@@ -105,7 +121,7 @@ function buildHeaders($referer = '', $keepAlive = false) {
 // ------------------------------------------------------------
 // Helper: Execute playlist GET with cURL
 // ------------------------------------------------------------
-function fetchPlaylistOnce($url, $cookie_file, $referer = '') {
+function fetchPlaylistOnce($url, $cookie_file, $referer = '', $userAgent = '') {
     $ch = curl_init($url);
     $opts = [
         CURLOPT_RETURNTRANSFER => true,
@@ -116,7 +132,7 @@ function fetchPlaylistOnce($url, $cookie_file, $referer = '') {
         CURLOPT_CONNECTTIMEOUT => 8,
         CURLOPT_SSL_VERIFYPEER => false,
         CURLOPT_SSL_VERIFYHOST => false,
-        CURLOPT_HTTPHEADER => buildHeaders($referer, false)
+        CURLOPT_HTTPHEADER => buildHeaders($referer, false, $userAgent)
     ];
     if ($cookie_file !== '') {
         $opts[CURLOPT_COOKIEJAR] = $cookie_file;
@@ -156,7 +172,7 @@ function extractRemoteErrorReason($content) {
 // ------------------------------------------------------------
 // Helper: Resolve a single stream URL
 // ------------------------------------------------------------
-function resolveUrl($url, $cookie_file, $referer = '') {
+function resolveUrl($url, $cookie_file, $referer = '', $userAgent = '') {
     if (!isSafePublicUrl($url)) {
         return [
             'success' => false,
@@ -167,6 +183,15 @@ function resolveUrl($url, $cookie_file, $referer = '') {
     }
 
     $candidates = getRefererCandidates($url, $referer);
+    $attempts = [];
+    $primaryUa = $userAgent !== '' ? $userAgent : getDefaultUserAgent();
+    foreach ($candidates as $ref) {
+        $attempts[] = ['ref' => $ref, 'ua' => $primaryUa];
+    }
+    if ($userAgent === '') {
+        $attempts[] = ['ref' => $referer, 'ua' => 'VLC/3.0.20 LibVLC/3.0.20'];
+    }
+
     $lastResult = [
         'success' => false,
         'url' => $url,
@@ -174,7 +199,7 @@ function resolveUrl($url, $cookie_file, $referer = '') {
         'error' => 'Resolution failed'
     ];
 
-    foreach ($candidates as $ref) {
+    foreach ($attempts as $pair) {
         $ch = curl_init($url);
         $opts = [
             CURLOPT_RETURNTRANSFER => true,
@@ -186,7 +211,7 @@ function resolveUrl($url, $cookie_file, $referer = '') {
             CURLOPT_CONNECTTIMEOUT => 8,
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => false,
-            CURLOPT_HTTPHEADER => buildHeaders($ref, true)
+            CURLOPT_HTTPHEADER => buildHeaders($pair['ref'], true, $pair['ua'])
         ];
         if ($cookie_file !== '') {
             $opts[CURLOPT_COOKIEJAR] = $cookie_file;
@@ -280,51 +305,86 @@ if (PHP_SAPI === 'cli') {
     echo " FindOriginal — Termux CLI Mode\n";
     echo "========================================\n";
 
+    if ($cookie_file !== '' && file_exists($cookie_file)) {
+        @unlink($cookie_file);
+    }
+
     if ($url === '') {
-        echo "Playlist URL: ";
+        echo "Playlist URL or local .m3u file path: ";
         $url = trim((string) fgets(STDIN));
         echo "Optional Referer (press Enter to auto-detect): ";
         $explicitReferer = trim((string) fgets(STDIN));
     }
 
     $referer = sanitizeReferer($explicitReferer);
-
-    if (!isSafePublicUrl($url)) {
-        fwrite(STDERR, "[ERROR] Invalid or restricted playlist URL.\n");
-        exit(1);
-    }
-
-    echo "[FETCHING] Downloading source playlist...\n";
-
-    $candidates = getRefererCandidates($url, $referer);
-    $lastAttempt = null;
     $playlistContent = '';
     $activeReferer = $referer;
+    $activeUserAgent = '';
 
-    foreach ($candidates as $ref) {
-        $attempt = fetchPlaylistOnce($url, $cookie_file, $ref);
-        $lastAttempt = $attempt;
-        if ($attempt['ok'] && strpos($attempt['content'], '#EXT') !== false) {
-            $playlistContent = $attempt['content'];
-            if ($activeReferer === '' && $ref !== '') {
-                $activeReferer = $ref;
+    if ($url !== '' && is_file($url) && is_readable($url)) {
+        echo "[FILE] Reading local playlist file: {$url}\n";
+        $rawLocal = file_get_contents($url);
+        if ($rawLocal === false || strpos($rawLocal, '#EXT') === false) {
+            fwrite(STDERR, "[ERROR] Local file did not contain valid #EXTM3U content.\n");
+            exit(1);
+        }
+        $playlistContent = $rawLocal;
+    } else {
+        if (!isSafePublicUrl($url)) {
+            fwrite(STDERR, "[ERROR] Invalid or restricted playlist URL (or unreadable local file).\n");
+            exit(1);
+        }
+
+        echo "[FETCHING] Downloading source playlist...\n";
+
+        $candidates = getRefererCandidates($url, $referer);
+        $lastAttempt = null;
+        $firstErrorAttempt = null;
+
+        foreach ($candidates as $ref) {
+            $attempt = fetchPlaylistOnce($url, $cookie_file, $ref);
+            $lastAttempt = $attempt;
+            if ($firstErrorAttempt === null && (!$attempt['ok'] || strpos($attempt['content'], '#EXT') === false)) {
+                $firstErrorAttempt = $attempt;
             }
-            break;
+            if ($attempt['ok'] && strpos($attempt['content'], '#EXT') !== false) {
+                $playlistContent = $attempt['content'];
+                if ($activeReferer === '' && $ref !== '') {
+                    $activeReferer = $ref;
+                }
+                break;
+            }
         }
-    }
 
-    if ($playlistContent === '') {
-        if ($lastAttempt && $lastAttempt['error'] !== '') {
-            fwrite(STDERR, "[ERROR] Failed to fetch playlist: " . $lastAttempt['error'] . "\n");
-        } elseif ($lastAttempt && !$lastAttempt['ok']) {
-            $reason = extractRemoteErrorReason($lastAttempt['content']);
-            $suffix = $reason !== '' ? ': ' . $reason : ' (try passing a Referer)';
-            fwrite(STDERR, "[ERROR] Remote server returned HTTP " . $lastAttempt['code'] . $suffix . ".\n");
-        } else {
-            $snippet = $lastAttempt ? trim(preg_replace('/\s+/', ' ', $lastAttempt['content'])) : '';
-            fwrite(STDERR, "[ERROR] Response did not contain #EXTM3U. Received: " . substr($snippet ?: '(empty)', 0, 140) . "\n");
+        if ($playlistContent === '') {
+            foreach (getPlayerUserAgents() as $playerUa) {
+                $attempt = fetchPlaylistOnce($url, $cookie_file, $referer, $playerUa);
+                $lastAttempt = $attempt;
+                if ($attempt['ok'] && strpos($attempt['content'], '#EXT') !== false) {
+                    $playlistContent = $attempt['content'];
+                    $activeUserAgent = $playerUa;
+                    break;
+                }
+            }
         }
-        exit(1);
+
+        if ($playlistContent === '') {
+            $errAttempt = $lastAttempt ?: $firstErrorAttempt;
+            if ($errAttempt && $errAttempt['error'] !== '') {
+                fwrite(STDERR, "[ERROR] Failed to fetch playlist: " . $errAttempt['error'] . "\n");
+            } elseif ($errAttempt && !$errAttempt['ok']) {
+                $reason = extractRemoteErrorReason($errAttempt['content']);
+                $suffix = $reason !== '' ? ': ' . $reason : ' (try passing a Referer)';
+                fwrite(STDERR, "[ERROR] Remote server returned HTTP " . $errAttempt['code'] . $suffix . ".\n");
+                if ((int) $errAttempt['code'] === 403) {
+                    fwrite(STDERR, "[HINT] Some providers block Termux/cURL or bind links to your browser session. You can download the .m3u in Chrome and run: php index.php /sdcard/Download/your_file.m3u\n");
+                }
+            } else {
+                $snippet = $errAttempt ? trim(preg_replace('/\s+/', ' ', $errAttempt['content'])) : '';
+                fwrite(STDERR, "[ERROR] Response did not contain #EXTM3U. Received: " . substr($snippet ?: '(empty)', 0, 140) . "\n");
+            }
+            exit(1);
+        }
     }
 
     $lines = preg_split('/\r?\n/', $playlistContent);
@@ -368,7 +428,7 @@ if (PHP_SAPI === 'cli') {
     foreach ($channels as $idx => $ch) {
         $num = $idx + 1;
         echo "[EXTRACTING] ({$num}/{$total}) {$ch['name']}\n";
-        $res = resolveUrl($ch['url'], $cookie_file, $activeReferer);
+        $res = resolveUrl($ch['url'], $cookie_file, $activeReferer, $activeUserAgent);
         if ($res['success']) {
             $successful[] = [
                 'info' => $ch['info'],
@@ -395,7 +455,7 @@ if (PHP_SAPI === 'cli') {
             $qNum = $qIdx + 1;
             echo "[RETRYING] ({$qNum}/{$qCount}) {$ch['name']}\n";
             usleep(2000000);
-            $res = resolveUrl($ch['url'], $cookie_file, $activeReferer);
+            $res = resolveUrl($ch['url'], $cookie_file, $activeReferer, $activeUserAgent);
             if ($res['success']) {
                 $successful[] = [
                     'info' => $ch['info'],
@@ -475,6 +535,19 @@ if (isset($_GET['action']) && $_GET['action'] === 'fetch_playlist') {
         if ($attempt['ok'] && strpos($attempt['content'], '#EXT') !== false) {
             header('Content-Type: text/plain; charset=UTF-8');
             header('X-Matched-Referer: ' . $ref);
+            echo $attempt['content'];
+            exit;
+        }
+    }
+
+    foreach (getPlayerUserAgents() as $playerUa) {
+        $attempt = fetchPlaylistOnce($url, $cookie_file, $referer, $playerUa);
+        $lastAttempt = $attempt;
+        if ($attempt['ok'] && strpos($attempt['content'], '#EXT') !== false) {
+            header('Content-Type: text/plain; charset=UTF-8');
+            if ($referer !== '') {
+                header('X-Matched-Referer: ' . $referer);
+            }
             echo $attempt['content'];
             exit;
         }

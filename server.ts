@@ -9,7 +9,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const DEFAULT_USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/139.0 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
+const PLAYER_USER_AGENTS = [
+  'VLC/3.0.20 LibVLC/3.0.20',
+  'OTT Navigator/1.6.9 (Linux;Android 13)',
+  'Lavf/60.16.100',
+];
 const MAX_PLAYLIST_BYTES = 10 * 1024 * 1024; // 10 MB
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const MAX_SESSIONS = 500;
@@ -208,6 +213,9 @@ function getRefererCandidates(rawUrl: string, explicitReferer?: string): Array<s
       if (labels.length >= 3) {
         const parentHost = labels.slice(1).join('.');
         candidates.push(`${parsed.protocol}//${parentHost}/`);
+        if (!parentHost.startsWith('www.')) {
+          candidates.push(`${parsed.protocol}//www.${parentHost}/`);
+        }
       }
     }
     candidates.push(undefined);
@@ -229,7 +237,8 @@ async function fetchWithSafeRedirects(
   jar: Map<string, string>,
   referer: string | undefined,
   timeoutMs: number,
-  maxRedirects = 5
+  maxRedirects = 5,
+  userAgent = DEFAULT_USER_AGENT
 ): Promise<{ response: globalThis.Response; finalUrl: string }> {
   let currentUrl = initialUrl;
 
@@ -239,7 +248,7 @@ async function fetchWithSafeRedirects(
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     const headers: Record<string, string> = {
-      'User-Agent': DEFAULT_USER_AGENT,
+      'User-Agent': userAgent,
       Accept: '*/*',
     };
     if (referer) {
@@ -455,13 +464,28 @@ async function startServer(): Promise<void> {
 
     try {
       const candidates = getRefererCandidates(rawUrl, referer);
+      const attempts: Array<{ ref: string | undefined; ua: string }> = candidates.map((ref) => ({
+        ref,
+        ua: DEFAULT_USER_AGENT,
+      }));
+      for (const playerUa of PLAYER_USER_AGENTS) {
+        attempts.push({ ref: referer, ua: playerUa });
+      }
+
       let lastErrorStatus = 0;
       let lastErrorReason = '';
       let lastContent = '';
       let lastFinalUrl = rawUrl;
 
-      for (const candidateRef of candidates) {
-        const { response, finalUrl } = await fetchWithSafeRedirects(rawUrl, jar, candidateRef, 20000);
+      for (const attempt of attempts) {
+        const { response, finalUrl } = await fetchWithSafeRedirects(
+          rawUrl,
+          jar,
+          attempt.ref,
+          20000,
+          5,
+          attempt.ua
+        );
         lastFinalUrl = finalUrl;
         if (!response.ok) {
           lastErrorStatus = response.status;
@@ -504,7 +528,7 @@ async function startServer(): Promise<void> {
           res.json({
             content,
             finalUrl,
-            matchedReferer: candidateRef ?? '',
+            matchedReferer: attempt.ref ?? '',
           });
           return;
         }
