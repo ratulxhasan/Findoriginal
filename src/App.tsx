@@ -49,7 +49,7 @@ export default function App() {
   const [settings, setSettings] = useState<ExtractionSettings>({
     maxRetryRounds: 3,
     delayPreset: 'standard',
-    referer: 'https://skym3u.dev/',
+    referer: '',
   });
 
   const [phase, setPhase] = useState<ExtractionPhase>('idle');
@@ -460,7 +460,7 @@ export default function App() {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'SkyM3U_Original.m3u';
+    link.download = 'Resolved_Playlist.m3u';
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -480,7 +480,7 @@ export default function App() {
             }}
             className="text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
           >
-            SkyM3U Extractor
+            FindOriginal
           </a>
 
           <nav className="hidden items-center gap-6 md:flex">

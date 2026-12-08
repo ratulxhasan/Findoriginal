@@ -1,15 +1,495 @@
 <?php
-/*
- * Copyright (c) 2026 ratulxhasan. All Rights Reserved.
- * Unauthorized copying, redistribution, or modification is strictly prohibited.
- * Repository: https://github.com/ratulxhasan/Findoriginal
- */
-$_k = '3764796e6f14dad173f1674838ffbd5b66e21ab285f5d789';
-$_p = '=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';
-$_d = base64_decode(strrev($_p));
-$_o = '';
-$_kl = strlen($_k);
-for ($_i = 0, $_l = strlen($_d); $_i < $_l; $_i++) {
-    $_o .= chr(ord($_d[$_i]) ^ ord($_k[$_i % $_kl]));
+// ============================================================
+// FindOriginal — M3U Stream Validator & Redirect Resolver
+// Copyright (c) 2026 ratulxhasan. All Rights Reserved.
+// Intended strictly for validating authorized M3U playlists.
+// ============================================================
+
+$cookie_file = sys_get_temp_dir() . '/m3u_validator_cookie.txt';
+
+// ------------------------------------------------------------
+// Helper: Validate public HTTP/HTTPS URL safely
+// ------------------------------------------------------------
+function isSafePublicUrl($url) {
+    if (filter_var($url, FILTER_VALIDATE_URL) === false) {
+        return false;
+    }
+    $parts = parse_url($url);
+    $scheme = strtolower($parts['scheme'] ?? '');
+    if ($scheme !== 'http' && $scheme !== 'https') {
+        return false;
+    }
+    $host = strtolower($parts['host'] ?? '');
+    if ($host === '' || $host === 'localhost' || substr($host, -6) === '.local') {
+        return false;
+    }
+    $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host);
+    if ($ip === $host && !filter_var($host, FILTER_VALIDATE_IP)) {
+        return false;
+    }
+    return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
 }
-eval('?>' . gzinflate($_o));
+
+// ------------------------------------------------------------
+// Helper: Sanitize optional user-provided Referer header
+// ------------------------------------------------------------
+function sanitizeReferer($referer) {
+    $trimmed = trim((string) $referer);
+    if ($trimmed === '') {
+        return '';
+    }
+    if (filter_var($trimmed, FILTER_VALIDATE_URL) === false) {
+        return '';
+    }
+    $scheme = strtolower(parse_url($trimmed, PHP_URL_SCHEME) ?? '');
+    return ($scheme === 'http' || $scheme === 'https') ? $trimmed : '';
+}
+
+// ------------------------------------------------------------
+// Helper: Build request headers
+// ------------------------------------------------------------
+function buildHeaders($referer = '', $keepAlive = false) {
+    $headers = [
+        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/139.0 Safari/537.36',
+        'Accept: */*',
+    ];
+    if ($referer !== '') {
+        $headers[] = 'Referer: ' . $referer;
+    }
+    if ($keepAlive) {
+        $headers[] = 'Connection: keep-alive';
+    }
+    return $headers;
+}
+
+// ------------------------------------------------------------
+// Helper: Resolve a single stream URL
+// ------------------------------------------------------------
+function resolveUrl($url, $cookie_file, $referer = '') {
+    if (!isSafePublicUrl($url)) {
+        return [
+            'success' => false,
+            'url' => $url,
+            'code' => 0,
+            'error' => 'Invalid or restricted URL'
+        ];
+    }
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HEADER => true,
+        CURLOPT_NOBODY => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_COOKIEJAR => $cookie_file,
+        CURLOPT_COOKIEFILE => $cookie_file,
+        CURLOPT_HTTPHEADER => buildHeaders($referer, true)
+    ]);
+
+    $response = curl_exec($ch);
+    $curl_error = curl_error($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($response === false) {
+        return [
+            'success' => false,
+            'url' => $url,
+            'code' => $code,
+            'error' => $curl_error ?: 'cURL request failed'
+        ];
+    }
+
+    if (in_array($code, [301, 302, 303, 307, 308], true)) {
+        if (preg_match('/^Location:\s*(.+)$/im', $response, $matches)) {
+            $location = trim($matches[1]);
+
+            if (strpos($location, '//') === 0) {
+                $parsed = parse_url($url);
+                $location = ($parsed['scheme'] ?? 'https') . ':' . $location;
+            } elseif (strpos($location, '/') === 0) {
+                $parsed = parse_url($url);
+                $origin = ($parsed['scheme'] ?? 'https') . '://' . ($parsed['host'] ?? '');
+                $location = $origin . $location;
+            }
+
+            if (isSafePublicUrl($location)) {
+                return [
+                    'success' => true,
+                    'url' => $location,
+                    'code' => $code,
+                    'error' => null
+                ];
+            }
+        }
+
+        return [
+            'success' => false,
+            'url' => $url,
+            'code' => $code,
+            'error' => 'Redirect detected, but Location header is missing or invalid'
+        ];
+    }
+
+    if ($code >= 200 && $code < 300) {
+        return [
+            'success' => true,
+            'url' => $url,
+            'code' => $code,
+            'error' => null
+        ];
+    }
+
+    return [
+        'success' => false,
+        'url' => $url,
+        'code' => $code,
+        'error' => 'HTTP ' . $code
+    ];
+}
+
+// ============================================================
+// API 1: Fetch the source playlist
+// ============================================================
+if (isset($_GET['action']) && $_GET['action'] === 'fetch_playlist') {
+    $url = isset($_POST['url']) ? trim($_POST['url']) : '';
+    $referer = sanitizeReferer($_POST['referer'] ?? '');
+
+    if (!isSafePublicUrl($url)) {
+        http_response_code(400);
+        echo 'Invalid or restricted playlist URL';
+        exit;
+    }
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 5,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_COOKIEJAR => $cookie_file,
+        CURLOPT_COOKIEFILE => $cookie_file,
+        CURLOPT_HTTPHEADER => buildHeaders($referer, false)
+    ]);
+
+    $content = curl_exec($ch);
+    if ($content === false) {
+        http_response_code(502);
+        echo 'Failed to fetch playlist: ' . curl_error($ch);
+        curl_close($ch);
+        exit;
+    }
+
+    curl_close($ch);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo $content;
+    exit;
+}
+
+// ============================================================
+// API 2: Resolve a single stream URL
+// ============================================================
+if (isset($_GET['action']) && $_GET['action'] === 'resolve_link') {
+    $url = isset($_POST['url']) ? trim($_POST['url']) : '';
+    $referer = sanitizeReferer($_POST['referer'] ?? '');
+    $result = resolveUrl($url, $cookie_file, $referer);
+
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode([
+        'success' => $result['success'],
+        'original' => $result['url'],
+        'code' => $result['code'],
+        'error' => $result['error']
+    ], JSON_UNESCAPED_SLASHES);
+    exit;
+}
+?><!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FindOriginal — M3U Stream Validator</title>
+<style>
+:root {
+    --bg: #0b1120;
+    --surface: #111827;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --primary: #22d3ee;
+    --border: #1e293b;
+}
+* { box-sizing: border-box; }
+html { min-height: 100%; background: var(--bg); }
+body {
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 24px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+}
+.app-container {
+    background: var(--surface);
+    width: 100%;
+    max-width: 860px;
+    padding: clamp(20px, 4vw, 36px);
+    border-radius: 16px;
+    border: 1px solid var(--border);
+}
+.header { margin-bottom: 24px; }
+.header h1 { color: var(--text); margin: 0 0 6px; font-size: clamp(20px, 3.5vw, 26px); }
+.header p { color: var(--muted); margin: 0; font-size: 14px; }
+.input-group { display: flex; gap: 10px; margin-bottom: 12px; }
+.referer-row { margin-bottom: 20px; }
+input[type="url"] {
+    width: 100%;
+    flex: 1;
+    min-width: 0;
+    padding: 12px 14px;
+    background: #020617;
+    border: 1px solid #334155;
+    color: #fff;
+    border-radius: 10px;
+    font-size: 14px;
+    font-family: monospace;
+    outline: none;
+}
+input[type="url"]:focus { border-color: var(--primary); }
+button {
+    background: var(--primary);
+    color: #082f49;
+    font-weight: 700;
+    border: none;
+    padding: 0 24px;
+    min-height: 44px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 14px;
+}
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+.terminal-container {
+    background: #020617;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    padding: 16px;
+    height: 380px;
+    overflow-y: auto;
+    font-family: monospace;
+    font-size: 13px;
+    display: none;
+    line-height: 1.6;
+}
+.btn-download {
+    display: block;
+    text-align: center;
+    background: #10b981;
+    color: #022c22;
+    text-decoration: none;
+    padding: 14px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 15px;
+    margin-top: 14px;
+}
+.stats {
+    margin-top: 14px;
+    padding: 14px;
+    background: #020617;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    font-family: monospace;
+    font-size: 13px;
+    line-height: 1.8;
+}
+@media (max-width: 640px) {
+    body { padding: 14px; align-items: flex-start; }
+    .input-group { flex-direction: column; }
+    button { width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="app-container">
+    <div class="header">
+        <h1>FindOriginal — M3U Stream Validator</h1>
+        <p>Validate playlist endpoints and recover direct stream targets for authorized playlists.</p>
+    </div>
+    <div class="input-group">
+        <input type="url" id="urlInput" placeholder="https://example.com/playlist.m3u" required>
+        <button id="startBtn" onclick="startProcess()">EXTRACT</button>
+    </div>
+    <div class="referer-row">
+        <input type="url" id="refererInput" placeholder="Optional Referer header (e.g. https://example.com/)">
+    </div>
+    <div id="terminalLog" class="terminal-container"></div>
+    <div id="resultArea"></div>
+</div>
+<script>
+async function startProcess() {
+    const url = document.getElementById('urlInput').value.trim();
+    const referer = document.getElementById('refererInput').value.trim();
+    if (!url) { alert("Please enter a valid playlist URL."); return; }
+    const startBtn = document.getElementById('startBtn');
+    const term = document.getElementById('terminalLog');
+    const resultArea = document.getElementById('resultArea');
+    startBtn.disabled = true;
+    startBtn.style.display = 'none';
+    term.style.display = 'block';
+    term.innerHTML = '';
+    resultArea.innerHTML = '';
+
+    function log(type, msg, color) {
+        const row = document.createElement('div');
+        row.style.marginBottom = '4px';
+        row.style.wordBreak = 'break-word';
+        const tag = document.createElement('span');
+        tag.style.color = color;
+        tag.style.fontWeight = 'bold';
+        tag.style.width = '120px';
+        tag.style.display = 'inline-block';
+        tag.textContent = '[' + type + ']';
+        row.appendChild(tag);
+        row.appendChild(document.createTextNode(' ' + msg));
+        term.appendChild(row);
+        term.scrollTop = term.scrollHeight;
+    }
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    async function resolveChannel(channel) {
+        try {
+            const fd = new FormData();
+            fd.append('url', channel.url);
+            if (referer) fd.append('referer', referer);
+            const response = await fetch('?action=resolve_link', { method: 'POST', body: fd, cache: 'no-store' });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const data = await response.json();
+            if (data.success && data.original) {
+                return { success: true, url: data.original, code: data.code };
+            }
+            return { success: false, error: data.error || 'URL resolution failed', code: data.code || 0 };
+        } catch (error) {
+            return { success: false, error: error.message, code: 0 };
+        }
+    }
+
+    try {
+        log('SYSTEM', 'Initialization started...', '#94a3b8');
+        log('FETCHING', 'Downloading source playlist...', '#a855f7');
+        const fd = new FormData();
+        fd.append('url', url);
+        if (referer) fd.append('referer', referer);
+        const res = await fetch('?action=fetch_playlist', { method: 'POST', body: fd, cache: 'no-store' });
+        const content = await res.text();
+        if (!content.includes('#EXT')) {
+            log('ERROR', 'Failed to retrieve a valid M3U playlist.', '#ef4444');
+            startBtn.disabled = false;
+            startBtn.style.display = 'block';
+            return;
+        }
+        const lines = content.split(/\r?\n/);
+        let currentInfo = '';
+        let channelName = 'Unknown';
+        const channels = [];
+        for (let line of lines) {
+            line = line.trim();
+            if (!line) continue;
+            if (line.startsWith('#EXTINF')) {
+                currentInfo = line;
+                const match = line.match(/,([^,]+)$/);
+                channelName = match ? match[1].trim() : 'Unknown';
+            } else if (line.startsWith('http://') || line.startsWith('https://')) {
+                channels.push({ info: currentInfo, url: line, name: channelName });
+                currentInfo = '';
+            }
+        }
+        if (channels.length === 0) {
+            log('ERROR', 'No stream URLs were found.', '#ef4444');
+            startBtn.disabled = false;
+            startBtn.style.display = 'block';
+            return;
+        }
+        log('SUCCESS', 'Found ' + channels.length + ' channels.', '#22c55e');
+
+        const successfulChannels = [];
+        let failedChannels = [];
+
+        log('SYSTEM', 'Starting initial validation pass...', '#94a3b8');
+        for (let i = 0; i < channels.length; i++) {
+            const ch = channels[i];
+            log('EXTRACTING', '(' + (i + 1) + '/' + channels.length + ') ' + ch.name, '#eab308');
+            const result = await resolveChannel(ch);
+            if (result.success) {
+                successfulChannels.push({ info: ch.info, url: result.url, name: ch.name });
+                log('CAPTURED', ch.name + ' -> ' + result.url, '#38bdf8');
+            } else {
+                failedChannels.push({ info: ch.info, url: ch.url, name: ch.name, retries: 1 });
+                log('FAILED', ch.name + ' -> ' + result.error, '#ef4444');
+            }
+            await sleep(Math.floor(Math.random() * 2001) + 1500);
+        }
+
+        const MAX_RETRY_ROUNDS = 3;
+        for (let round = 1; round <= MAX_RETRY_ROUNDS && failedChannels.length > 0; round++) {
+            log('RETRY', 'Starting retry round ' + round + '/' + MAX_RETRY_ROUNDS + ' — ' + failedChannels.length + ' unresolved', '#f97316');
+            const retryQueue = failedChannels;
+            failedChannels = [];
+            for (let i = 0; i < retryQueue.length; i++) {
+                const ch = retryQueue[i];
+                log('RETRYING', '(' + (i + 1) + '/' + retryQueue.length + ') ' + ch.name, '#f97316');
+                await sleep(2000);
+                const result = await resolveChannel(ch);
+                if (result.success) {
+                    successfulChannels.push({ info: ch.info, url: result.url, name: ch.name });
+                    log('RECOVERED', ch.name + ' -> ' + result.url, '#22c55e');
+                } else {
+                    failedChannels.push({ info: ch.info, url: ch.url, name: ch.name, retries: (ch.retries || 1) + 1 });
+                    log('FAILED', ch.name + ' -> Retry ' + round + ' failed (' + result.error + ')', '#ef4444');
+                }
+                await sleep(Math.floor(Math.random() * 2001) + 2000);
+            }
+        }
+
+        let finalM3u = '#EXTM3U\n';
+        for (const ch of successfulChannels) {
+            if (ch.info && ch.url) finalM3u += ch.info + '\n' + ch.url + '\n';
+        }
+        const blob = new Blob([finalM3u], { type: 'audio/x-mpegurl' });
+        const downloadUrl = window.URL.createObjectURL(blob);
+
+        const statsDiv = document.createElement('div');
+        statsDiv.className = 'stats';
+        const row1 = document.createElement('div');
+        row1.textContent = 'Successful: ' + successfulChannels.length;
+        const row2 = document.createElement('div');
+        row2.textContent = 'Permanently Failed: ' + failedChannels.length;
+        const row3 = document.createElement('div');
+        row3.textContent = 'Total: ' + channels.length;
+        statsDiv.appendChild(row1);
+        statsDiv.appendChild(row2);
+        statsDiv.appendChild(row3);
+        resultArea.appendChild(statsDiv);
+
+        if (successfulChannels.length > 0) {
+            const dl = document.createElement('a');
+            dl.href = downloadUrl;
+            dl.download = 'Resolved_Playlist.m3u';
+            dl.className = 'btn-download';
+            dl.textContent = 'DOWNLOAD RESOLVED PLAYLIST';
+            resultArea.appendChild(dl);
+        }
+    } catch (err) {
+        log('ERROR', err.message || 'Unknown error', '#ef4444');
+        startBtn.disabled = false;
+        startBtn.style.display = 'block';
+    }
+}
+</script>
+</body>
+</html>

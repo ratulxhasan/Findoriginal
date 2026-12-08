@@ -199,7 +199,7 @@ export function ExtractorWorkspace({
                 value={playlistUrl}
                 onChange={(e) => setPlaylistUrl(e.target.value)}
                 disabled={isRunning}
-                placeholder="https://go.skym3u.dev/..."
+                placeholder="https://example.com/playlist.m3u"
                 className="min-h-11 flex-1 rounded-lg border border-slate-700/80 bg-slate-950/80 px-4 py-2.5 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 disabled:opacity-60"
                 required
               />
@@ -345,7 +345,7 @@ export function ExtractorWorkspace({
                   htmlFor="referer-header"
                   className="block text-xs font-medium text-slate-400"
                 >
-                  Referer Header
+                  Referer Header (Optional)
                 </label>
                 <input
                   id="referer-header"
@@ -353,7 +353,7 @@ export function ExtractorWorkspace({
                   disabled={isRunning}
                   value={settings.referer}
                   onChange={(e) => setSettings({ ...settings, referer: e.target.value })}
-                  placeholder="https://skym3u.dev/"
+                  placeholder="https://example.com/ (optional)"
                   className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-400 focus:outline-none disabled:opacity-60"
                 />
               </div>
@@ -568,7 +568,7 @@ export function ExtractorWorkspace({
               className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 cursor-pointer"
             >
               <Download className="h-4 w-4" />
-              Download SkyM3U_Original.m3u
+              Download Resolved_Playlist.m3u
             </button>
 
             <div className="grid grid-cols-2 gap-2.5">

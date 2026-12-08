@@ -10,7 +10,6 @@ const __dirname = path.dirname(__filename);
 
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/139.0 Safari/537.36';
-const DEFAULT_REFERER = 'https://skym3u.dev/';
 const MAX_PLAYLIST_BYTES = 10 * 1024 * 1024; // 10 MB
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const MAX_SESSIONS = 500;
@@ -182,9 +181,9 @@ async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
   return parsed;
 }
 
-function sanitizeReferer(rawReferer: unknown): string {
+function sanitizeReferer(rawReferer: unknown): string | undefined {
   if (typeof rawReferer !== 'string' || !rawReferer.trim()) {
-    return DEFAULT_REFERER;
+    return undefined;
   }
   try {
     const parsed = new URL(rawReferer.trim());
@@ -192,9 +191,9 @@ function sanitizeReferer(rawReferer: unknown): string {
       return parsed.toString();
     }
   } catch {
-    // Fallback to default referer
+    // Ignore invalid referer
   }
-  return DEFAULT_REFERER;
+  return undefined;
 }
 
 function sanitizeSessionId(rawSessionId: unknown): string {
@@ -207,7 +206,7 @@ function sanitizeSessionId(rawSessionId: unknown): string {
 async function fetchWithSafeRedirects(
   initialUrl: string,
   jar: Map<string, string>,
-  referer: string,
+  referer: string | undefined,
   timeoutMs: number,
   maxRedirects = 5
 ): Promise<{ response: globalThis.Response; finalUrl: string }> {
@@ -220,9 +219,11 @@ async function fetchWithSafeRedirects(
 
     const headers: Record<string, string> = {
       'User-Agent': DEFAULT_USER_AGENT,
-      Referer: referer,
       Accept: '*/*',
     };
+    if (referer) {
+      headers.Referer = referer;
+    }
     const cookieHeader = formatCookieHeader(jar);
     if (cookieHeader) {
       headers.Cookie = cookieHeader;
@@ -261,7 +262,7 @@ async function fetchWithSafeRedirects(
 async function resolveSingleLink(
   rawUrl: string,
   jar: Map<string, string>,
-  referer: string
+  referer: string | undefined
 ): Promise<{ success: boolean; original: string; code: number; error: string | null }> {
   let safeUrl: URL;
   try {
@@ -281,10 +282,12 @@ async function resolveSingleLink(
 
     const headers: Record<string, string> = {
       'User-Agent': DEFAULT_USER_AGENT,
-      Referer: referer,
       Accept: '*/*',
       Connection: 'keep-alive',
     };
+    if (referer) {
+      headers.Referer = referer;
+    }
     const cookieHeader = formatCookieHeader(jar);
     if (cookieHeader) {
       headers.Cookie = cookieHeader;
@@ -500,7 +503,7 @@ async function startServer(): Promise<void> {
 
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
-    console.log(`SkyM3U Smart Extractor listening on http://0.0.0.0:${port}`);
+    console.log(`FindOriginal M3U Validator listening on http://0.0.0.0:${port}`);
   });
 }
 

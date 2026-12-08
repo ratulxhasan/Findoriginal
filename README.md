@@ -1,8 +1,8 @@
 <div align="center">
 
-# ⚡ FindOriginal — SkyM3U Smart Extractor
+# ⚡ FindOriginal — M3U Stream Validator & Redirect Resolver
 
-**Automated M3U Playlist Redirect Resolver & Multi-Pass Stream Recovery Tool**
+**Automated M3U Playlist Redirect Inspector & Multi-Pass Stream Validator**
 
 [![PHP](https://img.shields.io/badge/PHP-8.x-777BB4?style=for-the-badge&logo=php&logoColor=white)](https://www.php.net/)
 [![cURL](https://img.shields.io/badge/cURL-Enabled-073551?style=for-the-badge&logo=curl&logoColor=white)](https://curl.se/)
@@ -17,7 +17,7 @@
 
 **FindOriginal** is a lightweight PHP + cURL utility and modern web console designed to parse master `.m3u` playlists, trace HTTP redirects (`301`, `302`, `303`, `307`, `308`), and recover direct original stream URLs.
 
-Instead of immediately discarding failing streams or polluting the output file, it isolates unresolved channels and automatically runs **multi-round retry passes** before generating a clean `SkyM3U_Original.m3u` playlist.
+Instead of immediately discarding failing streams or polluting the output file, it isolates unresolved channels and automatically runs **multi-round retry passes** before generating a clean `Resolved_Playlist.m3u` playlist.
 
 ---
 
@@ -53,7 +53,7 @@ Instead of immediately discarding failing streams or polluting the output file, 
                          └── Unresolved ──▶ Skipped
                                     │
                                     ▼
-                      [ SkyM3U_Original.m3u ]
+                      [ Resolved_Playlist.m3u ]
 ```
 
 ---
@@ -77,14 +77,13 @@ pkg update -y && pkg upgrade -y && pkg install git php curl nano -y
 | Extension | Purpose |
 | :--- | :--- |
 | `curl` | Fetches master `.m3u` playlists and inspects HTTP `3xx` `Location` headers |
-| `zlib` | Required by `gzinflate()` for runtime payload execution |
 | `json` | Encodes API responses (`/resolve_link`) |
 
 *(These extensions are included by default in Termux `php`. Verify with the command below.)*
 
 **Check active PHP extensions:**
 ```bash
-php -m | grep -E "curl|zlib|json"
+php -m | grep -E "curl|json"
 ```
 
 **On Ubuntu / Debian Linux (if not using Termux):**
@@ -223,6 +222,26 @@ Open `http://127.0.0.1:3000` in your browser.
 - Ensure the PHP `cURL` extension is enabled (included by default in Termux `php`).
 - If future updates include Composer packages, run `composer install` before starting the server.
 - Always review third-party scripts before executing them on your device.
+
+---
+
+## Disclaimer & Acceptable Use
+
+This tool is provided strictly as a **technical HTTP redirect inspector and M3U playlist validation utility** for playlists that you own, maintain, or have explicit authorization to test.
+
+- It does **not** bypass DRM, encryption, paywalls, or access-controlled media services.
+- Users are solely responsible for ensuring they have legal permission to access and validate any playlist URLs processed with this tool.
+
+---
+
+## Backup & Private Mirroring
+
+To keep a personal backup outside a single host, maintain a local copy on your device or mirror the repository to a private Git remote (such as a private GitLab or Codeberg repo):
+
+```bash
+git remote add backup https://your-private-git-host/username/Findoriginal.git
+git push backup main
+```
 
 ---
 
