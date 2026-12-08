@@ -8,7 +8,7 @@
 $cookie_file = sys_get_temp_dir() . '/m3u_validator_cookie.txt';
 
 // ------------------------------------------------------------
-// Helper: Validate public HTTP/HTTPS URL safely
+// Helper: Validate HTTP/HTTPS URL safely (Termux-compatible)
 // ------------------------------------------------------------
 function isSafePublicUrl($url) {
     if (filter_var($url, FILTER_VALIDATE_URL) === false) {
@@ -19,15 +19,26 @@ function isSafePublicUrl($url) {
     if ($scheme !== 'http' && $scheme !== 'https') {
         return false;
     }
-    $host = strtolower($parts['host'] ?? '');
-    if ($host === '' || $host === 'localhost' || substr($host, -6) === '.local') {
+    $host = strtolower(trim($parts['host'] ?? '', '[]'));
+    if (
+        $host === '' ||
+        $host === 'localhost' ||
+        substr($host, -10) === '.localhost' ||
+        substr($host, -6) === '.local' ||
+        substr($host, -9) === '.internal'
+    ) {
         return false;
     }
-    $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host);
-    if ($ip === $host && !filter_var($host, FILTER_VALIDATE_IP)) {
-        return false;
+    // If host is a literal IP, block private/reserved ranges
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
     }
-    return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    // If gethostbyname succeeds (may be skipped on Termux without resolv.conf), verify IP is public
+    $ip = gethostbyname($host);
+    if ($ip !== $host && filter_var($ip, FILTER_VALIDATE_IP)) {
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    }
+    return true;
 }
 
 // ------------------------------------------------------------
@@ -76,17 +87,24 @@ function resolveUrl($url, $cookie_file, $referer = '') {
     }
 
     $ch = curl_init($url);
-    curl_setopt_array($ch, [
+    $opts = [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HEADER => true,
         CURLOPT_NOBODY => true,
         CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_ENCODING => '',
         CURLOPT_TIMEOUT => 15,
         CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYHOST => false,
         CURLOPT_COOKIEJAR => $cookie_file,
         CURLOPT_COOKIEFILE => $cookie_file,
         CURLOPT_HTTPHEADER => buildHeaders($referer, true)
-    ]);
+    ];
+    if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+        $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+    }
+    curl_setopt_array($ch, $opts);
 
     $response = curl_exec($ch);
     $curl_error = curl_error($ch);
@@ -164,26 +182,42 @@ if (isset($_GET['action']) && $_GET['action'] === 'fetch_playlist') {
     }
 
     $ch = curl_init($url);
-    curl_setopt_array($ch, [
+    $opts = [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS => 5,
+        CURLOPT_ENCODING => '',
         CURLOPT_TIMEOUT => 20,
         CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYHOST => false,
         CURLOPT_COOKIEJAR => $cookie_file,
         CURLOPT_COOKIEFILE => $cookie_file,
         CURLOPT_HTTPHEADER => buildHeaders($referer, false)
-    ]);
+    ];
+    if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+        $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        $opts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+    }
+    curl_setopt_array($ch, $opts);
 
     $content = curl_exec($ch);
+    $curl_error = curl_error($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
     if ($content === false) {
         http_response_code(502);
-        echo 'Failed to fetch playlist: ' . curl_error($ch);
-        curl_close($ch);
+        echo 'Failed to fetch playlist: ' . ($curl_error ?: 'cURL error');
         exit;
     }
 
-    curl_close($ch);
+    if ($httpCode >= 400 || $httpCode === 0) {
+        http_response_code(502);
+        echo 'Remote server returned HTTP ' . $httpCode . ($referer === '' ? ' (try adding a Referer header)' : '');
+        exit;
+    }
+
     header('Content-Type: text/plain; charset=UTF-8');
     echo $content;
     exit;
@@ -387,8 +421,14 @@ async function startProcess() {
         if (referer) fd.append('referer', referer);
         const res = await fetch('?action=fetch_playlist', { method: 'POST', body: fd, cache: 'no-store' });
         const content = await res.text();
+        if (!res.ok) {
+            log('ERROR', content || ('HTTP ' + res.status), '#ef4444');
+            startBtn.disabled = false;
+            startBtn.style.display = 'block';
+            return;
+        }
         if (!content.includes('#EXT')) {
-            log('ERROR', 'Failed to retrieve a valid M3U playlist.', '#ef4444');
+            log('ERROR', 'Response did not contain a valid #EXTM3U playlist. Check URL or Referer header.', '#ef4444');
             startBtn.disabled = false;
             startBtn.style.display = 'block';
             return;
