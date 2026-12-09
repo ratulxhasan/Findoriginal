@@ -635,7 +635,21 @@ if (PHP_SAPI === 'cli') {
         exit(1);
     }
 
-    $outFile = getcwd() . DIRECTORY_SEPARATOR . 'Resolved_Playlist.m3u';
+    $stamp = date('Ymd_His');
+    try {
+        $randSuffix = bin2hex(random_bytes(3));
+    } catch (Exception $e) {
+        $randSuffix = substr(md5(uniqid((string) mt_rand(), true)), 0, 6);
+    }
+    $outputFileName = "Resolved_Playlist_{$stamp}_{$randSuffix}.m3u";
+    $outDir = getcwd();
+    $outFile = $outDir . DIRECTORY_SEPARATOR . $outputFileName;
+    while (file_exists($outFile)) {
+        $randSuffix = substr(md5(uniqid((string) mt_rand(), true)), 0, 6);
+        $outputFileName = "Resolved_Playlist_{$stamp}_{$randSuffix}.m3u";
+        $outFile = $outDir . DIRECTORY_SEPARATOR . $outputFileName;
+    }
+
     file_put_contents($outFile, $finalM3u);
     echo "[SAVED] {$outFile}\n";
 
@@ -646,7 +660,7 @@ if (PHP_SAPI === 'cli') {
     ];
     foreach ($downloadCandidates as $dir) {
         if ($dir !== '' && is_dir($dir) && is_writable($dir)) {
-            $dlPath = rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'Resolved_Playlist.m3u';
+            $dlPath = rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $outputFileName;
             if (@file_put_contents($dlPath, $finalM3u) !== false) {
                 echo "[SAVED] {$dlPath}\n";
                 break;
@@ -1094,11 +1108,22 @@ async function startProcess() {
         resultArea.appendChild(statsDiv);
 
         if (successfulChannels.length > 0) {
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            const stamp = now.getFullYear()
+                + pad(now.getMonth() + 1)
+                + pad(now.getDate()) + '_'
+                + pad(now.getHours())
+                + pad(now.getMinutes())
+                + pad(now.getSeconds());
+            const randHex = Math.random().toString(16).slice(2, 8).padEnd(6, '0');
+            const downloadName = 'Resolved_Playlist_' + stamp + '_' + randHex + '.m3u';
+
             const dl = document.createElement('a');
             dl.href = downloadUrl;
-            dl.download = 'Resolved_Playlist.m3u';
+            dl.download = downloadName;
             dl.className = 'btn-download';
-            dl.textContent = 'DOWNLOAD RESOLVED PLAYLIST';
+            dl.textContent = 'DOWNLOAD ' + downloadName;
             resultArea.appendChild(dl);
         }
     } catch (err) {

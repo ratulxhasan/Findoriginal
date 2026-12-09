@@ -483,11 +483,19 @@ export default function App() {
 
   const handleDownloadM3u = useCallback(() => {
     if (!finalM3u) return;
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(
+      now.getHours()
+    )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const randHex = Math.random().toString(16).slice(2, 8).padEnd(6, '0');
+    const filename = `Resolved_Playlist_${stamp}_${randHex}.m3u`;
+
     const blob = new Blob([finalM3u], { type: 'audio/x-mpegurl' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'Resolved_Playlist.m3u';
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
