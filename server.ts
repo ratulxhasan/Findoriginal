@@ -585,11 +585,14 @@ async function startServer(): Promise<void> {
       reqPath.endsWith('.php') ||
       reqPath.startsWith('/.env') ||
       reqPath.startsWith('/.git') ||
+      reqPath.startsWith('/private-engine') ||
       reqPath.startsWith('/assets/aistudio') ||
+      reqPath === '/install.sh' ||
       reqPath === '/server.ts' ||
       reqPath === '/package.json' ||
       reqPath === '/package-lock.json' ||
-      reqPath === '/readme.md'
+      reqPath === '/readme.md' ||
+      reqPath === '/readme.bn.md'
     ) {
       res.status(404).send('Not found');
       return;
