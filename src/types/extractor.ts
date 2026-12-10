@@ -21,6 +21,7 @@ export type LogCategory =
   | 'RETRY'
   | 'RETRYING'
   | 'RECOVERED'
+  | 'FFMPEG'
   | 'FAILED'
   | 'SKIPPED'
   | 'ERROR';
@@ -32,11 +33,15 @@ export interface LogEntry {
   message: string;
 }
 
-export type DelayPreset = 'fast' | 'standard' | 'gentle';
+export type DelayPreset = 'fast' | 'standard' | 'gentle' | 'custom';
+export type FfmpegMode = 'off' | 'auto' | 'ask';
 
 export interface ExtractionSettings {
   maxRetryRounds: number;
   delayPreset: DelayPreset;
+  customDelayMinSec: number;
+  customDelayMaxSec: number;
+  ffmpegMode: FfmpegMode;
   referer: string;
 }
 
@@ -45,6 +50,7 @@ export type ExtractionPhase =
   | 'fetching'
   | 'initial_pass'
   | 'retry_pass'
+  | 'ffmpeg_pass'
   | 'completed'
   | 'cancelled'
   | 'error';

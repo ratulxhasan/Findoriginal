@@ -1,9 +1,13 @@
 import express from 'express';
 import type { Request, Response } from 'express';
+import { execFile } from 'node:child_process';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -576,6 +580,80 @@ async function startServer(): Promise<void> {
     const jar = getSessionCookies(sessionId);
     const result = await resolveSingleLink(rawUrl, jar, referer);
     res.json(result);
+  });
+
+  app.post('/api/verify-ffmpeg', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const referer = sanitizeReferer(req.body?.referer);
+
+    if (!rawUrl) {
+      res.status(400).json({
+        playable: false,
+        ffmpegMissing: false,
+        error: 'URL is required',
+      });
+      return;
+    }
+
+    try {
+      const safeUrl = await assertSafePublicUrl(rawUrl);
+      const args = [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-nostdin',
+        '-rw_timeout',
+        '8000000',
+        '-analyzeduration',
+        '5000000',
+        '-probesize',
+        '5000000',
+        '-user_agent',
+        DEFAULT_USER_AGENT,
+      ];
+      if (referer) {
+        const cleanRef = referer.replace(/[\r\n]/g, '');
+        if (cleanRef) {
+          args.push('-headers', `Referer: ${cleanRef}\r\n`);
+        }
+      }
+      args.push('-i', safeUrl.toString(), '-t', '1', '-c', 'copy', '-f', 'null', '-');
+
+      await execFileAsync('ffmpeg', args, {
+        timeout: 12000,
+        maxBuffer: 512 * 1024,
+      });
+
+      res.json({
+        playable: true,
+        ffmpegMissing: false,
+        error: null,
+      });
+    } catch (err) {
+      const e = err as Error & { code?: string | number; killed?: boolean; stderr?: string };
+      if (e?.code === 'ENOENT') {
+        res.json({
+          playable: false,
+          ffmpegMissing: true,
+          error: 'ffmpeg binary not found on system',
+        });
+        return;
+      }
+      if (e?.killed) {
+        res.json({
+          playable: false,
+          ffmpegMissing: false,
+          error: 'FFmpeg probe timed out (12s)',
+        });
+        return;
+      }
+      const stderrClean = typeof e?.stderr === 'string' ? e.stderr.replace(/\s+/g, ' ').trim() : '';
+      res.json({
+        playable: false,
+        ffmpegMissing: false,
+        error: (stderrClean || e?.message || 'Unplayable stream').slice(0, 120),
+      });
+    }
   });
 
   // Block direct HTTP access to PHP files, server code, dotfiles, and raw artifacts

@@ -15,6 +15,7 @@ import type {
   DelayPreset,
   ExtractionPhase,
   ExtractionSettings,
+  FfmpegMode,
   LogCategory,
   LogEntry,
   ParsedChannel,
@@ -35,9 +36,11 @@ interface ExtractorWorkspaceProps {
   logs: LogEntry[];
   finalM3u: string;
   isRunning: boolean;
+  ffmpegDone: boolean;
   onStart: () => void;
   onStop: () => void;
   onReset: () => void;
+  onRunFfmpegFilter: () => void;
   onDownloadM3u: () => void;
   onOpenChannelTable: () => void;
 }
@@ -51,6 +54,7 @@ const LOG_CATEGORY_COLORS: Record<LogCategory, string> = {
   RETRY: 'text-orange-400',
   RETRYING: 'text-orange-300',
   RECOVERED: 'text-emerald-400',
+  FFMPEG: 'text-fuchsia-400',
   FAILED: 'text-rose-400',
   SKIPPED: 'text-orange-400',
   ERROR: 'text-rose-400',
@@ -66,6 +70,8 @@ function getPhaseLabel(phase: ExtractionPhase, retryRound: number, maxRounds: nu
       return 'Initial Pass';
     case 'retry_pass':
       return `Retry ${retryRound} of ${maxRounds}`;
+    case 'ffmpeg_pass':
+      return 'FFmpeg Check';
     case 'completed':
       return 'Completed';
     case 'cancelled':
@@ -90,13 +96,15 @@ export function ExtractorWorkspace({
   logs,
   finalM3u,
   isRunning,
+  ffmpegDone,
   onStart,
   onStop,
   onReset,
+  onRunFfmpegFilter,
   onDownloadM3u,
   onOpenChannelTable,
 }: ExtractorWorkspaceProps) {
-  const [showSettings, setShowSettings] = useState(false);
+  const [showSettings, setShowSettings] = useState(true);
   const [autoScroll, setAutoScroll] = useState(true);
   const [copiedLogs, setCopiedLogs] = useState(false);
   const [copiedM3u, setCopiedM3u] = useState(false);
@@ -289,30 +297,30 @@ export function ExtractorWorkspace({
           )}
 
           {showSettings && (
-            <div className="grid grid-cols-1 gap-4 border-t border-slate-800 pt-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 border-t border-slate-800 pt-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label
                   htmlFor="retry-rounds"
                   className="block text-xs font-medium text-slate-400"
                 >
-                  Max Retry Rounds
+                  Max Retry Rounds (0–10)
                 </label>
-                <select
+                <input
                   id="retry-rounds"
+                  type="number"
+                  min={0}
+                  max={10}
                   disabled={isRunning}
                   value={settings.maxRetryRounds}
-                  onChange={(e) =>
-                    setSettings({ ...settings, maxRetryRounds: Number(e.target.value) })
-                  }
+                  onChange={(e) => {
+                    const parsed = Number(e.target.value);
+                    const clamped = Number.isFinite(parsed)
+                      ? Math.max(0, Math.min(10, Math.round(parsed)))
+                      : 0;
+                    setSettings({ ...settings, maxRetryRounds: clamped });
+                  }}
                   className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-400 focus:outline-none disabled:opacity-60"
-                >
-                  <option value={0}>0 (No retries)</option>
-                  <option value={1}>1 round</option>
-                  <option value={2}>2 rounds</option>
-                  <option value={3}>3 rounds (Default)</option>
-                  <option value={4}>4 rounds</option>
-                  <option value={5}>5 rounds</option>
-                </select>
+                />
               </div>
 
               <div>
@@ -334,9 +342,76 @@ export function ExtractorWorkspace({
                   }
                   className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none disabled:opacity-60"
                 >
-                  <option value="fast">Fast (300–650 ms)</option>
+                  <option value="fast">Fast (0.3–0.8 s)</option>
                   <option value="standard">Standard (1.5–3.5 s)</option>
                   <option value="gentle">Gentle (2.5–4.5 s)</option>
+                  <option value="custom">Custom (seconds)</option>
+                </select>
+                {settings.delayPreset === 'custom' && (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={30}
+                      disabled={isRunning}
+                      aria-label="Minimum delay seconds"
+                      value={settings.customDelayMinSec}
+                      onChange={(e) => {
+                        const v = Math.max(0, Math.min(30, Number(e.target.value) || 0));
+                        setSettings({
+                          ...settings,
+                          customDelayMinSec: v,
+                          customDelayMaxSec: Math.max(v, settings.customDelayMaxSec),
+                        });
+                      }}
+                      placeholder="Min s"
+                      className="min-h-9 w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-cyan-400 focus:outline-none disabled:opacity-60"
+                    />
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={30}
+                      disabled={isRunning}
+                      aria-label="Maximum delay seconds"
+                      value={settings.customDelayMaxSec}
+                      onChange={(e) => {
+                        const v = Math.max(
+                          settings.customDelayMinSec,
+                          Math.min(30, Number(e.target.value) || 0)
+                        );
+                        setSettings({ ...settings, customDelayMaxSec: v });
+                      }}
+                      placeholder="Max s"
+                      className="min-h-9 w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-cyan-400 focus:outline-none disabled:opacity-60"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="ffmpeg-mode"
+                  className="block text-xs font-medium text-slate-400"
+                >
+                  FFmpeg Dead-Link Check
+                </label>
+                <select
+                  id="ffmpeg-mode"
+                  disabled={isRunning}
+                  value={settings.ffmpegMode}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      ffmpegMode: e.target.value as FfmpegMode,
+                    })
+                  }
+                  className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none disabled:opacity-60"
+                >
+                  <option value="off">Off (HTTP check only)</option>
+                  <option value="auto">Auto-run after scan</option>
+                  <option value="ask">Ask after scan finishes</option>
                 </select>
               </div>
 
@@ -353,7 +428,7 @@ export function ExtractorWorkspace({
                   disabled={isRunning}
                   value={settings.referer}
                   onChange={(e) => setSettings({ ...settings, referer: e.target.value })}
-                  placeholder="https://example.com/ (optional)"
+                  placeholder="https://example.com/"
                   className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-400 focus:outline-none disabled:opacity-60"
                 />
               </div>
@@ -561,6 +636,16 @@ export function ExtractorWorkspace({
 
           {/* Action Footer */}
           <div className="space-y-2.5 border-t border-slate-800 p-5">
+            {phase === 'completed' && !isRunning && !ffmpegDone && resolvedCount > 0 && settings.ffmpegMode !== 'auto' && (
+              <button
+                type="button"
+                onClick={onRunFfmpegFilter}
+                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-violet-400 cursor-pointer"
+              >
+                Run FFmpeg Dead-Link Filter ({resolvedCount} Streams)
+              </button>
+            )}
+
             <button
               type="button"
               disabled={resolvedCount === 0 || isRunning}

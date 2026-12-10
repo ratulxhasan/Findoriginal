@@ -4,7 +4,6 @@ import { ChannelTable } from './components/ChannelTable';
 import { ExtractorWorkspace } from './components/ExtractorWorkspace';
 import { TermuxGuide } from './components/TermuxGuide';
 import type {
-  DelayPreset,
   ExtractionPhase,
   ExtractionSettings,
   LogCategory,
@@ -27,11 +26,16 @@ function formatTimeNow(): string {
   return now.toTimeString().slice(0, 8);
 }
 
-function getDelayRange(preset: DelayPreset, isRetry: boolean): [number, number] {
-  if (preset === 'fast') {
-    return isRetry ? [450, 850] : [300, 650];
+function getDelayRange(settings: ExtractionSettings, isRetry: boolean): [number, number] {
+  if (settings.delayPreset === 'custom') {
+    const minMs = Math.max(0, Math.min(30000, Math.round(settings.customDelayMinSec * 1000)));
+    const maxMs = Math.max(minMs, Math.min(30000, Math.round(settings.customDelayMaxSec * 1000)));
+    return [minMs, maxMs];
   }
-  if (preset === 'gentle') {
+  if (settings.delayPreset === 'fast') {
+    return isRetry ? [450, 850] : [300, 800];
+  }
+  if (settings.delayPreset === 'gentle') {
     return isRetry ? [3000, 5000] : [2500, 4500];
   }
   return isRetry ? [2000, 4000] : [1500, 3500];
@@ -49,6 +53,9 @@ export default function App() {
   const [settings, setSettings] = useState<ExtractionSettings>({
     maxRetryRounds: 3,
     delayPreset: 'standard',
+    customDelayMinSec: 0.5,
+    customDelayMaxSec: 1.5,
+    ffmpegMode: 'ask',
     referer: '',
   });
 
@@ -57,6 +64,7 @@ export default function App() {
   const [channels, setChannels] = useState<ParsedChannel[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [isRunning, setIsRunning] = useState(false);
+  const [ffmpegDone, setFfmpegDone] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const cancelledRef = useRef(false);
@@ -192,7 +200,7 @@ export default function App() {
             `(${qIdx + 1}/${failedIndices.length}) ${ch.name}`
           );
 
-          const [preMin, preMax] = getDelayRange(settings.delayPreset, true);
+          const [preMin, preMax] = getDelayRange(settings, true);
           await sleepAbortable(Math.min(preMin, 2000), signal);
 
           const result = await resolveSingleChannel(ch.originalUrl, signal, refererOverride);
@@ -237,7 +245,97 @@ export default function App() {
 
       return current;
     },
-    [appendLog, resolveSingleChannel, settings.delayPreset, sleepAbortable]
+    [appendLog, resolveSingleChannel, settings, sleepAbortable]
+  );
+
+  const runFfmpegVerification = useCallback(
+    async (
+      workingChannels: ParsedChannel[],
+      signal: AbortSignal,
+      refererOverride?: string
+    ): Promise<ParsedChannel[]> => {
+      const current = [...workingChannels];
+      const targets = current
+        .map((ch, idx) =>
+          (ch.status === 'captured' || ch.status === 'recovered') && ch.resolvedUrl ? idx : -1
+        )
+        .filter((idx) => idx !== -1);
+
+      if (targets.length === 0) {
+        return current;
+      }
+
+      setPhase('ffmpeg_pass');
+      appendLog('FFMPEG', `Verifying ${targets.length} resolved stream(s) with FFmpeg...`);
+      let removedCount = 0;
+
+      for (let i = 0; i < targets.length; i += 1) {
+        if (cancelledRef.current) break;
+        const chIdx = targets[i];
+        const ch = current[chIdx];
+        if (!ch.resolvedUrl) continue;
+
+        appendLog('FFMPEG', `(${i + 1}/${targets.length}) Probing ${ch.name}`);
+        try {
+          const res = await fetch('/api/verify-ffmpeg', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url: ch.resolvedUrl,
+              referer: refererOverride !== undefined ? refererOverride : settings.referer,
+            }),
+            cache: 'no-store',
+            signal,
+          });
+          const data = (await res.json()) as {
+            playable?: boolean;
+            ffmpegMissing?: boolean;
+            error?: string | null;
+          };
+          if (data.ffmpegMissing) {
+            appendLog('SYSTEM', 'FFmpeg is not available on this host; keeping HTTP-resolved links.');
+            return current;
+          }
+          if (data.playable) {
+            appendLog('SUCCESS', `FFmpeg verified: ${ch.name} -> ${ch.resolvedUrl}`);
+          } else {
+            removedCount += 1;
+            current[chIdx] = {
+              ...ch,
+              status: 'failed',
+              resolvedUrl: null,
+              error: `FFmpeg failed: ${data.error || 'Unplayable stream'}`,
+            };
+            setChannels([...current]);
+            appendLog('FAILED', `FFmpeg removed dead stream: ${ch.name} (${data.error || 'unplayable'})`);
+          }
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            throw err;
+          }
+          removedCount += 1;
+          const msg = err instanceof Error ? err.message : 'Probe error';
+          current[chIdx] = {
+            ...ch,
+            status: 'failed',
+            resolvedUrl: null,
+            error: `FFmpeg failed: ${msg}`,
+          };
+          setChannels([...current]);
+          appendLog('FAILED', `FFmpeg removed dead stream: ${ch.name} (${msg})`);
+        }
+      }
+
+      const aliveCount = current.filter(
+        (c) => c.status === 'captured' || c.status === 'recovered'
+      ).length;
+      appendLog(
+        'FFMPEG',
+        `FFmpeg filter complete — ${aliveCount} playable, ${removedCount} dead stream(s) removed.`
+      );
+      return current;
+    },
+    [appendLog, settings.referer]
   );
 
   const handleStart = useCallback(async () => {
@@ -249,6 +347,7 @@ export default function App() {
     sessionIdRef.current = createSessionId();
 
     setIsRunning(true);
+    setFfmpegDone(false);
     setLogs([]);
     setChannels([]);
     setCurrentRetryRound(0);
@@ -373,8 +472,10 @@ export default function App() {
         }
 
         if (i < working.length - 1 && !cancelledRef.current) {
-          const [minMs, maxMs] = getDelayRange(settings.delayPreset, false);
-          await sleepAbortable(randomBetween(minMs, maxMs), controller.signal);
+          const [minMs, maxMs] = getDelayRange(settings, false);
+          if (maxMs > 0) {
+            await sleepAbortable(randomBetween(minMs, maxMs), controller.signal);
+          }
         }
       }
 
@@ -385,6 +486,11 @@ export default function App() {
           controller.signal,
           activeReferer
         );
+      }
+
+      if (!cancelledRef.current && settings.ffmpegMode === 'auto') {
+        working = await runFfmpegVerification(working, controller.signal, activeReferer);
+        setFfmpegDone(true);
       }
 
       const finalSuccessCount = working.filter(
@@ -423,10 +529,9 @@ export default function App() {
     playlistUrl,
     rawM3uText,
     resolveSingleChannel,
+    runFfmpegVerification,
     runRetryRounds,
-    settings.delayPreset,
-    settings.maxRetryRounds,
-    settings.referer,
+    settings,
     sleepAbortable,
   ]);
 
@@ -439,9 +544,31 @@ export default function App() {
     if (isRunning) return;
     setPhase('idle');
     setCurrentRetryRound(0);
+    setFfmpegDone(false);
     setChannels([]);
     setLogs([]);
   }, [isRunning]);
+
+  const handleRunFfmpegFilter = useCallback(async () => {
+    if (isRunning) return;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    cancelledRef.current = false;
+    setIsRunning(true);
+    try {
+      const updated = await runFfmpegVerification(channels, controller.signal);
+      setChannels(updated);
+      setFfmpegDone(true);
+      setPhase('completed');
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setPhase('cancelled');
+      }
+    } finally {
+      setIsRunning(false);
+      abortControllerRef.current = null;
+    }
+  }, [channels, isRunning, runFfmpegVerification]);
 
   const handleRetryFailedOnly = useCallback(async () => {
     if (isRunning) return;
@@ -622,9 +749,11 @@ export default function App() {
             logs={logs}
             finalM3u={finalM3u}
             isRunning={isRunning}
+            ffmpegDone={ffmpegDone}
             onStart={handleStart}
             onStop={handleStop}
             onReset={handleReset}
+            onRunFfmpegFilter={handleRunFfmpegFilter}
             onDownloadM3u={handleDownloadM3u}
             onOpenChannelTable={() => setActiveView('channels')}
           />
