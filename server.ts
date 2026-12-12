@@ -211,7 +211,7 @@ function getRefererCandidates(rawUrl: string, explicitReferer?: string): Array<s
   }
   try {
     const parsed = new URL(rawUrl);
-    const candidates: Array<string | undefined> = [`${parsed.protocol}//${parsed.host}/`];
+    const candidates: Array<string | undefined> = [undefined, `${parsed.protocol}//${parsed.host}/`];
     if (!net.isIP(parsed.hostname)) {
       const labels = parsed.hostname.split('.');
       if (labels.length >= 3) {
@@ -222,7 +222,6 @@ function getRefererCandidates(rawUrl: string, explicitReferer?: string): Array<s
         }
       }
     }
-    candidates.push(undefined);
     return Array.from(new Set(candidates));
   } catch {
     return [undefined];
@@ -326,6 +325,9 @@ async function resolveSingleLink(
       'User-Agent': DEFAULT_USER_AGENT,
       Accept: '*/*',
     };
+    if (method === 'GET') {
+      headers.Range = 'bytes=0-0';
+    }
     if (ref) {
       headers.Referer = ref;
     }
@@ -353,7 +355,7 @@ async function resolveSingleLink(
     try {
       let res = await runProbe('HEAD', candidateRef);
 
-      if (res.status === 405) {
+      if ([400, 403, 405, 501].includes(res.status)) {
         res = await runProbe('GET', candidateRef);
       }
 
